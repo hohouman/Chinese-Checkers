@@ -16,7 +16,6 @@ export const GAME_MODES = {
       enableTerrain: true,
       enableEvents: true,
       eventFrequency: 6,
-      turnTimeLimit: 60,
     },
   },
   points: {
@@ -30,7 +29,6 @@ export const GAME_MODES = {
       enableTerrain: true,
       enableEvents: true,
       eventFrequency: 5,
-      turnTimeLimit: 45,
       targetScore: 50,
       resourceCellCount: 8,
     },
@@ -46,7 +44,6 @@ export const GAME_MODES = {
       enableTerrain: true,
       enableEvents: true,
       eventFrequency: 4,
-      turnTimeLimit: 45,
       eliminationThreshold: 0, // 剩余棋子为0时淘汰
     },
   },

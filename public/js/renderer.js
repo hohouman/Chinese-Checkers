@@ -4,7 +4,7 @@
  */
 
 const {
-  HEX_DIRS, PIECE_TYPES_UI, PLAYER_COLORS, TELEPORTER_PAIR_STYLES, TERRAIN_COLORS,
+  PIECE_TYPES_UI, PLAYER_COLORS, TELEPORTER_PAIR_STYLES, TERRAIN_COLORS,
   MOVE_HIGHLIGHT_COLORS, ZONE_COLORS, ZONE_BORDER_COLORS,
 } = GC;
 
@@ -101,6 +101,21 @@ class BoardRenderer {
 
   // ==================== 坐标转换 ====================
 
+  /**
+   * 绘制以 (x, y) 为中心、半径 size 的 pointy-top 六边形路径
+   */
+  hexPath(ctx, x, y, size) {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const angle = Math.PI / 180 * (60 * i - 30);
+      const hx = x + size * Math.cos(angle);
+      const hy = y + size * Math.sin(angle);
+      if (i === 0) ctx.moveTo(hx, hy);
+      else ctx.lineTo(hx, hy);
+    }
+    ctx.closePath();
+  }
+
   cubeToPixel(q, r) {
     const x = this.hexSize * Math.sqrt(3) * (q + r / 2);
     const y = this.hexSize * 1.5 * r;
@@ -192,15 +207,7 @@ class BoardRenderer {
     ctx.save();
 
     // 六边形路径
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const angle = Math.PI / 180 * (60 * i - 30);
-      const hx = pos.x + size * Math.cos(angle);
-      const hy = pos.y + size * Math.sin(angle);
-      if (i === 0) ctx.moveTo(hx, hy);
-      else ctx.lineTo(hx, hy);
-    }
-    ctx.closePath();
+    this.hexPath(ctx, pos.x, pos.y, size);
 
     // 填充 - 地形决定基色（传送阵按配对着色）
     let fillColor = TERRAIN_COLORS[cell.terrain]?.color || TERRAIN_COLORS.normal.color;
@@ -362,15 +369,7 @@ class BoardRenderer {
     ctx.save();
 
     // 六边形高亮
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const angle = Math.PI / 180 * (60 * i - 30);
-      const hx = pos.x + this.hexSize * Math.cos(angle);
-      const hy = pos.y + this.hexSize * Math.sin(angle);
-      if (i === 0) ctx.moveTo(hx, hy);
-      else ctx.lineTo(hx, hy);
-    }
-    ctx.closePath();
+    this.hexPath(ctx, pos.x, pos.y, this.hexSize);
 
     ctx.fillStyle = MOVE_HIGHLIGHT_COLORS[move.type] || MOVE_HIGHLIGHT_COLORS.step;
     ctx.fill();
@@ -470,15 +469,7 @@ class BoardRenderer {
     ctx.lineWidth = 2.5;
     ctx.globalAlpha = 0.7 + Math.sin(t) * 0.3;
 
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const angle = Math.PI / 180 * (60 * i - 30);
-      const hx = x + this.hexSize * pulse * Math.cos(angle);
-      const hy = y + this.hexSize * pulse * Math.sin(angle);
-      if (i === 0) ctx.moveTo(hx, hy);
-      else ctx.lineTo(hx, hy);
-    }
-    ctx.closePath();
+    this.hexPath(ctx, x, y, this.hexSize * pulse);
     ctx.stroke();
 
     ctx.restore();

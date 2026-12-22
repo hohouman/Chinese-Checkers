@@ -200,37 +200,19 @@ const { MODE_NAMES, AI_LEVEL_NAMES } = GC;
 
       roomId = result.roomId;
 
-      if (result.action === 'create') {
-        // 创建新房间
-        await NetworkClient.createRoom({
-          roomId,
-          mode: selectedMode,
-          playerCount: selectedPlayerCount,
-          playerName,
-        });
-        connectAndSetupRoom(roomId);
-
-        network.on('connected', function onConnected() {
-          network.off('connected', onConnected);
-          network.send({
-            type: 'createGame',
+      connectAndSetupRoom(roomId);
+      network.on('connected', function onConnected() {
+        network.off('connected', onConnected);
+        network.send({
+          type: result.action === 'create' ? 'createGame' : 'joinGame',
+          ...(result.action === 'create' ? {
             mode: selectedMode,
             playerCount: selectedPlayerCount,
             playerName,
             config: getGameConfig(),
-          });
+          } : { playerName }),
         });
-      } else {
-        // 加入现有房间
-        connectAndSetupRoom(roomId);
-        network.on('connected', function onConnected() {
-          network.off('connected', onConnected);
-          network.send({
-            type: 'joinGame',
-            playerName,
-          });
-        });
-      }
+      });
 
       showScreen('room-screen');
     } catch (e) {
@@ -371,10 +353,6 @@ const { MODE_NAMES, AI_LEVEL_NAMES } = GC;
       if (e.key === 'Enter') sendChat();
     });
 
-    // 游戏开始时切换到游戏界面
-    network.on('gameStarted', () => {
-      showScreen('game-screen');
-    });
   }
 
   function sendChat() {

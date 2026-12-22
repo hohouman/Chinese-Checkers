@@ -201,7 +201,6 @@ export class GameRoom {
     // 如果游戏已结束，直接清理
     if (gs.status === 'finished') {
       console.log(`[Cleanup] Room ${gs.roomId}: game finished, cleaning up`);
-      await this.removeFromActiveRooms(gs.roomId);
       await this.storage.deleteAll();
       return;
     }
@@ -211,7 +210,6 @@ export class GameRoom {
     const allDisconnected = humanPlayers.length === 0 || humanPlayers.every(p => !p.connected);
     if (allDisconnected) {
       console.log(`[Cleanup] Room ${gs.roomId}: all players disconnected, cleaning up`);
-      await this.removeFromActiveRooms(gs.roomId);
       await this.storage.deleteAll();
       return;
     }
@@ -225,7 +223,6 @@ export class GameRoom {
       for (const ws of sockets) {
         try { ws.close(1000, 'Room expired'); } catch (e) { /* ignore */ }
       }
-      await this.removeFromActiveRooms(gs.roomId);
       await this.storage.deleteAll();
       return;
     }
@@ -240,23 +237,6 @@ export class GameRoom {
     // 只在没有 alarm 或新的更早时设置
     if (!existing || newTime < existing) {
       await this.storage.setAlarm(newTime);
-    }
-  }
-
-  /**
-   * 从 KV 活跃房间列表中移除指定房间
-   */
-  async removeFromActiveRooms(roomId) {
-    try {
-      const kv = this.env.SESSIONS;
-      if (!kv) return;
-      const rooms = await kv.get('rooms:active', 'json') || [];
-      const updated = rooms.filter(r => r.id !== roomId);
-      if (updated.length !== rooms.length) {
-        await kv.put('rooms:active', JSON.stringify(updated), { expirationTtl: 3600 });
-      }
-    } catch (e) {
-      console.error('Failed to remove room from active list:', e);
     }
   }
 
@@ -285,6 +265,9 @@ export class GameRoom {
   }
 
   async handleCreateGame(playerId, data) {
+    if (await this.getGameState()) {
+      return this.sendTo(playerId, { type: 'error', message: '房间已有游戏' });
+    }
     const { mode = 'classic', playerCount = 2, playerName = '房主', config = {} } = data;
     const modeConfig = GAME_MODES[mode]?.defaultConfig || {};
 
@@ -728,7 +711,7 @@ export class GameRoom {
     await this.processAITurn(gs);
   }
 
-  async processAITurn(gs) {
+  async processAITurn(gs, streak = 0) {
     const currentPlayer = gs.players.find(p => p.index === gs.currentPlayer);
     if (!currentPlayer || !currentPlayer.isAI || gs.status !== 'playing') return;
 
@@ -788,11 +771,15 @@ export class GameRoom {
         gs.extraTurn = true;
         await this.saveGameState(gs);
         this.broadcast({ type: 'extraTurn', playerIndex: currentPlayer.index });
-        await this.processAITurn(gs);
+        // AI 连续额外回合：限制次数避免地形循环导致无限递归
+        if (streak < 10) {
+          await this.processAITurn(gs, streak + 1);
+        } else {
+          await this.advanceTurn(gs);
+        }
         return;
       }
     }
-
     await this.advanceTurn(gs);
   }
 

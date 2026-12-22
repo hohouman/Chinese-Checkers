@@ -38,16 +38,6 @@ export default {
         return cors(await handleMatchmaking(request, env));
       }
 
-      // 房间列表
-      if (path === '/api/rooms' && request.method === 'GET') {
-        return cors(await handleListRooms(env));
-      }
-
-      // 创建房间
-      if (path === '/api/rooms' && request.method === 'POST') {
-        return cors(await handleCreateRoom(request, env));
-      }
-
       // 排行榜
       if (path === '/api/leaderboard') {
         return cors(await handleLeaderboard(env));
@@ -60,12 +50,6 @@ export default {
           return cors(Response.json({ error: '未授权' }, { status: 401 }));
         }
         return cors(await handleDataCleanup(env));
-      }
-
-      // 游戏历史
-      if (path.startsWith('/api/history/')) {
-        const playerId = path.split('/api/history/')[1];
-        return cors(await handleGameHistory(playerId, env));
       }
 
       // WebSocket 连接到游戏房间
@@ -94,98 +78,88 @@ export default {
 
 // ==================== 处理函数 ====================
 
+// 会话缓存 TTL：30 天
+const SESSION_TTL = 86400 * 30;
+
+/**
+ * 把玩家数据镜像到 KV（DB 不可用时的降级读取源）
+ */
+async function cacheSession(env, player) {
+  if (!env.SESSIONS) return;
+  await env.SESSIONS.put(`player:${player.id}`, JSON.stringify({
+    id: player.id,
+    name: player.name,
+    rating: player.rating ?? 1000,
+    games_played: player.games_played ?? 0,
+    games_won: player.games_won ?? 0,
+    createdAt: Date.now(),
+  }), { expirationTtl: SESSION_TTL });
+}
+
+/**
+ * 查找同名且有对局记录的玩家（历史遗留的身份关联）
+ */
+async function findRecordedPlayer(env, name) {
+  if (!env.DB) return null;
+  try {
+    return await env.DB.prepare(
+      'SELECT * FROM players WHERE name = ? AND games_played > 0 ORDER BY rating DESC LIMIT 1'
+    ).bind(name).first();
+  } catch (e) {
+    return null;
+  }
+}
+
 async function handleCreatePlayer(request, env) {
   const { name, id: existingId } = await request.json();
-  if (!name || name.length > 20) {
+  if (typeof name !== 'string' || !name.trim() || name.length > 20) {
     return Response.json({ error: '名称无效' }, { status: 400 });
   }
+  const cleanName = name.trim();
 
-  // 已有 ID → 更新名字，保留积分
-  if (existingId) {
+  // 已有 ID：先尝试按 ID 更新（保留积分）
+  if (existingId && env.DB) {
     try {
-      const row = await env.DB.prepare(
-        'SELECT * FROM players WHERE id = ?'
-      ).bind(existingId).first();
+      const row = await env.DB.prepare('SELECT * FROM players WHERE id = ?')
+        .bind(existingId).first();
       if (row) {
-        // 如果该 ID 没有游戏记录，检查是否有同名的有记录玩家（修复重复创建问题）
-        if (row.games_played === 0) {
-          const realPlayer = await env.DB.prepare(
-            'SELECT * FROM players WHERE name = ? AND games_played > 0 ORDER BY rating DESC LIMIT 1'
-          ).bind(name).first();
-          if (realPlayer) {
-            // 关联回有游戏记录的玩家
-            await env.SESSIONS.put(`player:${realPlayer.id}`, JSON.stringify({
-              id: realPlayer.id, name, rating: realPlayer.rating,
-              games_played: realPlayer.games_played, games_won: realPlayer.games_won,
-              createdAt: Date.now(),
-            }), { expirationTtl: 86400 * 30 });
-            return Response.json({ id: realPlayer.id, name, rating: realPlayer.rating });
-          }
-        }
         await env.DB.prepare(
           'UPDATE players SET name = ?, last_seen = datetime(\'now\') WHERE id = ?'
-        ).bind(name, existingId).run();
-        await env.SESSIONS.put(`player:${existingId}`, JSON.stringify({
-          id: existingId, name, rating: row.rating, games_played: row.games_played,
-          games_won: row.games_won, createdAt: Date.now(),
-        }), { expirationTtl: 86400 * 30 });
-        return Response.json({ id: existingId, name, rating: row.rating });
+        ).bind(cleanName, existingId).run();
+        const updated = { ...row, name: cleanName };
+        await cacheSession(env, updated);
+        return Response.json({ id: existingId, name: cleanName, rating: row.rating });
       }
     } catch (e) {
       console.error('DB update error:', e);
     }
-    // DB 中找不到 → 尝试按名字查找有游戏记录的玩家
-    try {
-      const realPlayer = await env.DB.prepare(
-        'SELECT * FROM players WHERE name = ? AND games_played > 0 ORDER BY rating DESC LIMIT 1'
-      ).bind(name).first();
-      if (realPlayer) {
-        await env.SESSIONS.put(`player:${realPlayer.id}`, JSON.stringify({
-          id: realPlayer.id, name, rating: realPlayer.rating,
-          games_played: realPlayer.games_played, games_won: realPlayer.games_won,
-          createdAt: Date.now(),
-        }), { expirationTtl: 86400 * 30 });
-        return Response.json({ id: realPlayer.id, name, rating: realPlayer.rating });
-      }
-    } catch (e) { /* ignore */ }
-    // KV fallback
-    const cached = await env.SESSIONS.get(`player:${existingId}`, 'json');
+    // DB 中找不到该 ID，尝试 KV 缓存
+    const cached = await env.SESSIONS?.get(`player:${existingId}`, 'json');
     if (cached) {
-      cached.name = name;
-      await env.SESSIONS.put(`player:${existingId}`, JSON.stringify(cached), { expirationTtl: 86400 * 30 });
-      return Response.json({ id: existingId, name, rating: cached.rating ?? 1000 });
+      const updated = { ...cached, name: cleanName };
+      await cacheSession(env, updated);
+      return Response.json({ id: existingId, name: cleanName, rating: updated.rating ?? 1000 });
     }
   }
 
-  // 新玩家：先检查是否有同名且有游戏记录的玩家
-  try {
-    const existingByName = await env.DB.prepare(
-      'SELECT * FROM players WHERE name = ? AND games_played > 0 ORDER BY rating DESC LIMIT 1'
-    ).bind(name).first();
-    if (existingByName) {
-      await env.SESSIONS.put(`player:${existingByName.id}`, JSON.stringify({
-        id: existingByName.id, name, rating: existingByName.rating,
-        games_played: existingByName.games_played, games_won: existingByName.games_won,
-        createdAt: Date.now(),
-      }), { expirationTtl: 86400 * 30 });
-      return Response.json({ id: existingByName.id, name, rating: existingByName.rating });
-    }
-  } catch (e) { /* ignore */ }
+  // 无有效 ID：检查是否已有同名玩家（避免重复建档）
+  const recorded = await findRecordedPlayer(env, cleanName);
+  if (recorded) {
+    await cacheSession(env, { ...recorded, name: cleanName });
+    return Response.json({ id: recorded.id, name: cleanName, rating: recorded.rating });
+  }
 
+  // 新建玩家
   const id = crypto.randomUUID();
   try {
-    await env.DB.prepare(
-      'INSERT INTO players (id, name) VALUES (?, ?)'
-    ).bind(id, name).run();
+    await env.DB.prepare('INSERT INTO players (id, name) VALUES (?, ?)')
+      .bind(id, cleanName).run();
   } catch (e) {
-    console.error('DB error:', e);
+    console.error('DB insert error:', e);
   }
-
-  await env.SESSIONS.put(`player:${id}`, JSON.stringify({ id, name, rating: 1000, games_played: 0, games_won: 0, createdAt: Date.now() }), {
-    expirationTtl: 86400 * 30,
-  });
-
-  return Response.json({ id, name, rating: 1000 });
+  const player = { id, name: cleanName, rating: 1000, games_played: 0, games_won: 0 };
+  await cacheSession(env, player);
+  return Response.json({ id, name: cleanName, rating: 1000 });
 }
 
 async function handleGetPlayer(playerId, env) {
@@ -242,37 +216,6 @@ async function handleMatchmaking(request, env) {
   return Response.json({ roomId, action: 'create' });
 }
 
-async function handleListRooms(env) {
-  // 从KV获取活跃房间列表，过滤掉超过2小时的过时条目
-  const list = await env.SESSIONS.get('rooms:active', 'json') || [];
-  const now = Date.now();
-  const fresh = list.filter(r => now - r.createdAt < 2 * 60 * 60 * 1000);
-  // 如果有过时条目被清理，写回KV
-  if (fresh.length !== list.length) {
-    await env.SESSIONS.put('rooms:active', JSON.stringify(fresh), { expirationTtl: 3600 });
-  }
-  return Response.json({ rooms: fresh });
-}
-
-async function handleCreateRoom(request, env) {
-  const data = await request.json();
-  const roomId = data.roomId || crypto.randomUUID().slice(0, 8);
-
-  // 记录活跃房间
-  const rooms = await env.SESSIONS.get('rooms:active', 'json') || [];
-  rooms.push({
-    id: roomId,
-    mode: data.mode || 'classic',
-    playerCount: data.playerCount || 2,
-    host: data.playerName || '未知',
-    createdAt: Date.now(),
-  });
-  // 只保留最新50个
-  await env.SESSIONS.put('rooms:active', JSON.stringify(rooms.slice(-50)), { expirationTtl: 3600 });
-
-  return Response.json({ roomId });
-}
-
 async function handleLeaderboard(env) {
   try {
     const { results } = await env.DB.prepare(
@@ -285,22 +228,6 @@ async function handleLeaderboard(env) {
     return Response.json({ leaderboard: results || [] });
   } catch (e) {
     return Response.json({ leaderboard: [] });
-  }
-}
-
-async function handleGameHistory(playerId, env) {
-  try {
-    const { results } = await env.DB.prepare(
-      `SELECT g.id, g.mode, g.status, g.created_at, g.duration_seconds,
-       gp.score, gp.result
-       FROM game_players gp
-       JOIN games g ON g.id = gp.game_id
-       WHERE gp.player_id = ?
-       ORDER BY g.created_at DESC LIMIT 20`
-    ).bind(playerId).all();
-    return Response.json({ history: results || [] });
-  } catch (e) {
-    return Response.json({ history: [] });
   }
 }
 

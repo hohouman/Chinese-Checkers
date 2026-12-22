@@ -33,7 +33,6 @@
 | 参数 | 默认值 |
 |------|--------|
 | 事件频率 | 每 6 回合 |
-| 回合时限 | 60 秒 |
 | 棋子能力 | 开启 |
 | 地形/事件 | 开启 |
 
@@ -48,7 +47,6 @@
 | 目标积分 | 50 分 |
 | 资源地块数 | 8 个 |
 | 事件频率 | 每 5 回合 |
-| 回合时限 | 45 秒 |
 
 **积分规则**：
 - 资源地块随机分布在中心区域，价值为 1 / 2 / 3 分（30% 概率为高价值 3 分）
@@ -62,7 +60,6 @@
 | 参数 | 默认值 |
 |------|--------|
 | 事件频率 | 每 4 回合 |
-| 回合时限 | 45 秒 |
 
 **战斗规则**：
 - **跳跃伤害**：跳过敌方棋子时自动造成 1 点伤害（刺客造成 2 点）
@@ -156,8 +153,8 @@
 
 ### 自动清理机制
 - **Durable Object alarm**：游戏结束 10 分钟后、所有玩家断连 30 分钟后、空闲房间 2 小时未开始后自动清理房间存储
-- **Cron Trigger**：每天凌晨 3 点自动清理 D1 中 90 天前的对局记录和 180 天未活跃的空玩家
-- **KV TTL**：匹配队列 2 分钟过期、活跃房间列表 1 小时过期、玩家会话 30 天过期
+- **Cron Trigger**：每天凌晨 3 点自动清理 D1 中 90 天前的对局记录（`games` / `game_players`）和 180 天未活跃的空玩家
+- **KV TTL**：匹配队列 2 分钟过期、玩家会话 30 天过期
 
 ### 数据存储
 
@@ -177,7 +174,6 @@
 |----------|------|-----|
 | `player:{id}` | 玩家会话缓存 | 30 天 |
 | `queue:{mode}:{count}` | 匹配队列 | 120 秒 |
-| `rooms:active` | 活跃房间列表（最多 50 条） | 1 小时 |
 
 #### Durable Object 存储
 
@@ -194,15 +190,16 @@
 ┌─────────────────────────────────────────┐
 │                 前端                      │
 │  HTML Canvas 渲染 + WebSocket 客户端      │
+│  共享 GC 常量 / Rules 规则引擎（构建注入）  │
 │        (Cloudflare Workers Assets)       │
 ├─────────────────────────────────────────┤
 │           Cloudflare Worker              │
 │  HTTP API + 路由 + CORS + Cron Trigger   │
 ├────────┬────────────┬───────────────────┤
 │   D1   │     KV     │  Durable Objects  │
-│ 玩家   │  会话管理    │  游戏房间          │
+│ 玩家   │  会话缓存    │  游戏房间          │
 │ 排行榜  │  匹配队列   │  WebSocket管理     │
-│ 游戏记录│  活跃房间   │  实时游戏逻辑       │
+│ 对局记录│            │  实时游戏逻辑       │
 │        │            │  alarm 自动清理     │
 └─────────────────────────────────────────┘
 ```
@@ -349,15 +346,13 @@ Chinese-Checkers/
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/player` | 创建玩家 |
+| POST | `/api/player` | 创建/更新玩家 |
 | GET | `/api/player?id=xxx` | 获取玩家信息 |
-| POST | `/api/rooms` | 创建房间 |
-| GET | `/api/rooms` | 房间列表（自动过滤过期房间） |
-| POST | `/api/matchmaking` | 快速匹配 |
+| POST | `/api/matchmaking` | 快速匹配（返回 roomId + action） |
 | GET | `/api/leaderboard` | 排行榜 |
-| GET | `/api/history/:playerId` | 游戏历史 |
+| GET | `/api/rooms/:roomId/state` | 房间状态快照 |
 | POST | `/api/admin/cleanup` | 手动触发数据清理（需 `Authorization: Bearer <ADMIN_SECRET>`） |
-| WS | `/api/rooms/:roomId/ws` | WebSocket连接 |
+| WS | `/api/rooms/:roomId/ws` | WebSocket 连接 |
 
 ## 🔧 WebSocket 消息协议
 

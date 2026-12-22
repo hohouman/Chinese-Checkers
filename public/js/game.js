@@ -13,7 +13,6 @@ class GameClient {
     this.renderer = null;
     this.network = null;
     this.gameState = null;
-    this.gameOver = false;
     this.playerId = null;
     this.selectedPieceId = null;
     this.selectedCell = null;
@@ -62,9 +61,12 @@ class GameClient {
   }
 
   /**
-   * 填充棋子和地形图例
+   * 填充棋子与地形图例（只在首次初始化时绘制）
    */
   populateLegends() {
+    if (this._legendsPopulated) return;
+    this._legendsPopulated = true;
+
     const pieceLegend = document.getElementById('piece-legend');
     if (pieceLegend) {
       pieceLegend.innerHTML = Object.entries(this.pieceTypes).map(([type, info]) =>
@@ -76,122 +78,91 @@ class GameClient {
     }
 
     const terrainLegend = document.getElementById('terrain-legend');
-    if (terrainLegend) {
-      terrainLegend.innerHTML = '';
+    if (!terrainLegend) return;
+    terrainLegend.innerHTML = '';
 
-      for (const [type, info] of Object.entries(this.terrainTypes)) {
-        // 传送阵展示所有配对颜色
-        if (type === 'teleporter') {
-          for (let pi = 0; pi < TELEPORTER_PAIR_STYLES.length; pi++) {
-            const ps = TELEPORTER_PAIR_STYLES[pi];
-            const item = document.createElement('div');
-            item.className = 'legend-item terrain-legend-item';
-
-            const cvs = document.createElement('canvas');
-            const dpr = window.devicePixelRatio || 1;
-            const displaySize = 34;
-            cvs.width = displaySize * dpr;
-            cvs.height = displaySize * dpr;
-            cvs.style.width = displaySize + 'px';
-            cvs.style.height = displaySize + 'px';
-            cvs.className = 'terrain-preview';
-            const ctx = cvs.getContext('2d');
-            ctx.scale(dpr, dpr);
-            const cx = displaySize / 2, cy = displaySize / 2, hexR = 14;
-
-            // 六边形 - 使用配对颜色
-            ctx.beginPath();
-            for (let i = 0; i < 6; i++) {
-              const angle = Math.PI / 180 * (60 * i - 30);
-              const hx = cx + hexR * Math.cos(angle);
-              const hy = cy + hexR * Math.sin(angle);
-              if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
+    for (const [type, info] of Object.entries(this.terrainTypes)) {
+      if (type === 'teleporter') {
+        // 传送阵：展示所有配对颜色
+        TELEPORTER_PAIR_STYLES.forEach((ps, i) => {
+          terrainLegend.appendChild(this.createTerrainLegendItem(
+            ps.fill, ps.border, `传送阵 ${ps.label}`, info.desc, (ctx, cx, cy, r) => {
+              ctx.save();
+              ctx.strokeStyle = ps.color;
+              ctx.fillStyle = ps.color;
+              this.drawTeleporterMark(ctx, cx, cy, r, ps.label);
+              ctx.restore();
             }
-            ctx.closePath();
-            ctx.fillStyle = ps.fill;
-            ctx.fill();
-            ctx.strokeStyle = ps.border;
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-
-            // 配对圆环 + 标签
-            ctx.save();
-            ctx.strokeStyle = ps.color;
-            ctx.lineWidth = 1;
-            ctx.globalAlpha = 0.7;
-            ctx.beginPath();
-            ctx.arc(cx, cy, hexR * 0.35, 0, Math.PI * 1.5);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.arc(cx, cy, hexR * 0.55, Math.PI * 0.5, Math.PI * 2);
-            ctx.stroke();
-            ctx.globalAlpha = 0.9;
-            ctx.fillStyle = ps.color;
-            ctx.font = `bold ${hexR * 0.6}px sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(ps.label, cx, cy);
-            ctx.restore();
-
-            item.appendChild(cvs);
-
-            const textEl = document.createElement('div');
-            textEl.className = 'terrain-legend-text';
-            const pairName = `传送阵 ${ps.label}`;
-            textEl.innerHTML = `<span class="terrain-legend-name">${pairName}</span>`
-              + `<span class="terrain-legend-desc">${info.desc}</span>`;
-            item.appendChild(textEl);
-
-            terrainLegend.appendChild(item);
-          }
-          continue;
-        }
-
-        const item = document.createElement('div');
-        item.className = 'legend-item terrain-legend-item';
-
-        // 用 mini canvas 绘制地形六边形预览
-        const cvs = document.createElement('canvas');
-        const dpr = window.devicePixelRatio || 1;
-        const displaySize = 34;
-        cvs.width = displaySize * dpr;
-        cvs.height = displaySize * dpr;
-        cvs.style.width = displaySize + 'px';
-        cvs.style.height = displaySize + 'px';
-        cvs.className = 'terrain-preview';
-        const ctx = cvs.getContext('2d');
-        ctx.scale(dpr, dpr);
-        const cx = displaySize / 2, cy = displaySize / 2, hexR = 14;
-
-        // 绘制六边形
-        ctx.beginPath();
-        for (let i = 0; i < 6; i++) {
-          const angle = Math.PI / 180 * (60 * i - 30);
-          const hx = cx + hexR * Math.cos(angle);
-          const hy = cy + hexR * Math.sin(angle);
-          if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
-        }
-        ctx.closePath();
-        ctx.fillStyle = info.color;
-        ctx.fill();
-        ctx.strokeStyle = info.border;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // 绘制地形特效
-        this.drawTerrainPreview(ctx, cx, cy, hexR, type);
-
-        item.appendChild(cvs);
-
-        const textEl = document.createElement('div');
-        textEl.className = 'terrain-legend-text';
-        textEl.innerHTML = `<span class="terrain-legend-name">${info.name}</span>`
-          + `<span class="terrain-legend-desc">${info.desc}</span>`;
-        item.appendChild(textEl);
-
-        terrainLegend.appendChild(item);
+          ));
+        });
+      } else {
+        terrainLegend.appendChild(this.createTerrainLegendItem(
+          info.color, info.border, info.name, info.desc,
+          (ctx, cx, cy, r) => this.drawTerrainPreview(ctx, cx, cy, r, type)
+        ));
       }
     }
+  }
+
+  /**
+   * 创建一个地形图例项（六边形预览 + 名称 + 描述）
+   */
+  createTerrainLegendItem(fill, border, name, desc, drawEffect) {
+    const item = document.createElement('div');
+    item.className = 'legend-item terrain-legend-item';
+
+    const dpr = window.devicePixelRatio || 1;
+    const size = 34, cx = size / 2, cy = size / 2, r = 14;
+    const cvs = document.createElement('canvas');
+    cvs.width = size * dpr;
+    cvs.height = size * dpr;
+    cvs.style.width = size + 'px';
+    cvs.style.height = size + 'px';
+    cvs.className = 'terrain-preview';
+    const ctx = cvs.getContext('2d');
+    ctx.scale(dpr, dpr);
+
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const angle = Math.PI / 180 * (60 * i - 30);
+      const hx = cx + r * Math.cos(angle), hy = cy + r * Math.sin(angle);
+      if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    if (drawEffect) drawEffect(ctx, cx, cy, r);
+    item.appendChild(cvs);
+
+    const text = document.createElement('div');
+    text.className = 'terrain-legend-text';
+    text.innerHTML = `<span class="terrain-legend-name">${name}</span>`
+      + `<span class="terrain-legend-desc">${desc}</span>`;
+    item.appendChild(text);
+    return item;
+  }
+
+  /**
+   * 传送阵标记：双弧 + 配对标签
+   */
+  drawTeleporterMark(ctx, x, y, size, label) {
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.7;
+    ctx.beginPath();
+    ctx.arc(x, y, size * 0.35, 0, Math.PI * 1.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, size * 0.55, Math.PI * 0.5, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.9;
+    ctx.font = `bold ${size * 0.6}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x, y);
   }
 
   /**
@@ -199,19 +170,6 @@ class GameClient {
    */
   drawTerrainPreview(ctx, x, y, size, type) {
     switch (type) {
-      case 'teleporter':
-        ctx.save();
-        ctx.strokeStyle = '#a569bd';
-        ctx.lineWidth = 1;
-        ctx.globalAlpha = 0.7;
-        ctx.beginPath();
-        ctx.arc(x, y, size * 0.35, 0, Math.PI * 1.5);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(x, y, size * 0.55, Math.PI * 0.5, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-        break;
       case 'speed':
         ctx.save();
         ctx.fillStyle = '#f1c40f';
@@ -698,8 +656,6 @@ class GameClient {
   }
 
   onGameOver(data) {
-    // 不停止渲染，让玩家可以继续查看棋盘
-    this.gameOver = true;
 
     const winner = data.winner;
     const ranking = data.ranking || [];

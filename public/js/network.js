@@ -152,15 +152,6 @@ class NetworkClient {
     return res.json();
   }
 
-  static async createRoom(data) {
-    const res = await fetch('/api/rooms', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    });
-    return res.json();
-  }
-
   static async matchmaking(data) {
     const res = await fetch('/api/matchmaking', {
       method: 'POST',
@@ -175,10 +166,6 @@ class NetworkClient {
     return res.json();
   }
 
-  static async getHistory(playerId) {
-    const res = await fetch(`/api/history/${playerId}`);
-    return res.json();
-  }
 }
 
 window.NetworkClient = NetworkClient;
