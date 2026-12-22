@@ -3,6 +3,11 @@
  * 使用立方坐标 (q, r, s)，pointy-top 六边形
  */
 
+const {
+  HEX_DIRS, PIECE_TYPES_UI, PLAYER_COLORS, TELEPORTER_PAIR_STYLES, TERRAIN_COLORS,
+  MOVE_HIGHLIGHT_COLORS, ZONE_COLORS, ZONE_BORDER_COLORS,
+} = GC;
+
 class BoardRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -13,69 +18,16 @@ class BoardRenderer {
     this.hoveredCell = null;
     this.selectedCell = null;
     this.validMoves = []; // [{to: "q,r", type}]
-    this.animatingPieces = new Map(); // pieceId → animation state
     this.boardState = null;
     this.pieces = [];
     this.playerColors = [];
     this.gameMode = 'classic';
 
-    // 传送阵配对样式（颜色+标签）
-    this.teleporterPairStyles = [
-      { color: '#1abc9c', fill: '#0e6655', border: '#1abc9c', label: '①' },
-      { color: '#e74c3c', fill: '#78281f', border: '#e74c3c', label: '②' },
-      { color: '#f39c12', fill: '#7d6608', border: '#f39c12', label: '③' },
-      { color: '#9b59b6', fill: '#4a235a', border: '#9b59b6', label: '④' },
-    ];
+    this.teleporterPairStyles = TELEPORTER_PAIR_STYLES;
     this.teleporterPairMap = {}; // cellKey → pairIndex
-
-    // 地形颜色
-    this.terrainColors = {
-      normal: '#2a2a3e',
-      teleporter: '#6c3483',
-      obstacle: '#4a4a5e',
-      speed: '#7d6608',
-      ice: '#1a5276',
-      collapse: '#7e5109',
-    };
-
-    this.terrainBorder = {
-      normal: '#3a3a52',
-      teleporter: '#a569bd',
-      obstacle: '#6a6a7e',
-      speed: '#f1c40f',
-      ice: '#5dade2',
-      collapse: '#e67e22',
-    };
-
-    // 棋子图标
-    this.pieceIcons = {
-      pawn: '●',
-      assassin: '◆',
-      shield: '■',
-      mage: '★',
-      scout: '▲',
-    };
-
-    // 区域色 (淡)
-    this.zoneColors = {
-      home_0: 'rgba(231,76,60,0.08)',
-      home_1: 'rgba(52,152,219,0.08)',
-      home_2: 'rgba(39,174,96,0.08)',
-      home_3: 'rgba(142,68,173,0.08)',
-      home_4: 'rgba(230,126,34,0.08)',
-      home_5: 'rgba(22,160,133,0.08)',
-      center: 'transparent',
-    };
-
-    this.zoneBorderColors = {
-      home_0: 'rgba(231,76,60,0.3)',
-      home_1: 'rgba(52,152,219,0.3)',
-      home_2: 'rgba(39,174,96,0.3)',
-      home_3: 'rgba(142,68,173,0.3)',
-      home_4: 'rgba(230,126,34,0.3)',
-      home_5: 'rgba(22,160,133,0.3)',
-      center: '#3a3a52',
-    };
+    this.pieceIcons = Object.fromEntries(
+      Object.entries(PIECE_TYPES_UI).map(([k, v]) => [k, v.icon])
+    );
 
     this._resizeHandler = this.resize.bind(this);
     window.addEventListener('resize', this._resizeHandler);
@@ -251,7 +203,7 @@ class BoardRenderer {
     ctx.closePath();
 
     // 填充 - 地形决定基色（传送阵按配对着色）
-    let fillColor = this.terrainColors[cell.terrain] || this.terrainColors.normal;
+    let fillColor = TERRAIN_COLORS[cell.terrain]?.color || TERRAIN_COLORS.normal.color;
     if (cell.terrain === 'teleporter') {
       const pIdx = (this.teleporterPairMap[key] ?? 0) % this.teleporterPairStyles.length;
       fillColor = this.teleporterPairStyles[pIdx].fill;
@@ -259,7 +211,7 @@ class BoardRenderer {
 
     // 区域覆盖色
     if (cell.zone !== 'center' && cell.terrain === 'normal') {
-      fillColor = this.terrainColors.normal;
+      fillColor = TERRAIN_COLORS.normal.color;
     }
 
     ctx.fillStyle = fillColor;
@@ -267,7 +219,7 @@ class BoardRenderer {
 
     // 区域着色叠加
     if (cell.zone !== 'center') {
-      ctx.fillStyle = this.zoneColors[cell.zone] || 'transparent';
+      ctx.fillStyle = ZONE_COLORS[cell.zone] || 'transparent';
       ctx.fill();
     }
 
@@ -278,12 +230,12 @@ class BoardRenderer {
     }
 
     // 边框
-    let borderColor = this.terrainBorder[cell.terrain] || '#3a3a52';
+    let borderColor = TERRAIN_COLORS[cell.terrain]?.border || TERRAIN_COLORS.normal.border;
     if (cell.terrain === 'teleporter') {
       const pIdx = (this.teleporterPairMap[key] ?? 0) % this.teleporterPairStyles.length;
       borderColor = this.teleporterPairStyles[pIdx].border;
     } else if (cell.zone !== 'center' && cell.terrain === 'normal') {
-      borderColor = this.zoneBorderColors[cell.zone] || '#3a3a52';
+      borderColor = ZONE_BORDER_COLORS[cell.zone] || ZONE_BORDER_COLORS.center;
     }
     if (isHovered) borderColor = '#ffffff';
 
@@ -420,15 +372,7 @@ class BoardRenderer {
     }
     ctx.closePath();
 
-    const colors = {
-      step: 'rgba(79,195,247,0.25)',
-      hop: 'rgba(102,187,106,0.3)',
-      assassin_leap: 'rgba(255,107,157,0.3)',
-      scout_dash: 'rgba(255,167,38,0.3)',
-      mage_target: 'rgba(165,105,189,0.35)',
-    };
-
-    ctx.fillStyle = colors[move.type] || 'rgba(79,195,247,0.2)';
+    ctx.fillStyle = MOVE_HIGHLIGHT_COLORS[move.type] || MOVE_HIGHLIGHT_COLORS.step;
     ctx.fill();
 
     ctx.strokeStyle = move.type === 'mage_target' ? 'rgba(165,105,189,0.8)' : 'rgba(255,255,255,0.6)';
@@ -538,43 +482,6 @@ class BoardRenderer {
     ctx.stroke();
 
     ctx.restore();
-  }
-
-  /**
-   * 播放移动动画
-   */
-  animateMove(pieceId, fromKey, toKey, duration = 300) {
-    return new Promise(resolve => {
-      const piece = this.pieces.find(p => p.id === pieceId);
-      if (!piece) { resolve(); return; }
-
-      const from = this.boardState[fromKey];
-      const to = this.boardState[toKey];
-      if (!from || !to) { resolve(); return; }
-
-      const startPos = this.cubeToPixel(from.q, from.r);
-      const endPos = this.cubeToPixel(to.q, to.r);
-      const startTime = Date.now();
-
-      const animate = () => {
-        const elapsed = Date.now() - startTime;
-        const t = Math.min(1, elapsed / duration);
-        const eased = 1 - Math.pow(1 - t, 3); // easeOutCubic
-
-        // 临时修改棋子位置用于渲染
-        // (实际坐标会在动画结束后更新)
-
-        if (t < 1) {
-          requestAnimationFrame(animate);
-        } else {
-          resolve();
-        }
-
-        this.render();
-      };
-
-      animate();
-    });
   }
 
   /**

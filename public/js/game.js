@@ -3,6 +3,11 @@
  * 管理游戏状态、处理交互、协调渲染与网络
  */
 
+const {
+  HEX_DIRS, PLAYER_COLORS, PLAYER_POSITIONS, PIECE_TYPES_UI,
+  TELEPORTER_PAIR_STYLES, TERRAIN_COLORS, AI_LEVEL_NAMES, MODE_NAMES,
+} = GC;
+
 class GameClient {
   constructor() {
     this.renderer = null;
@@ -18,23 +23,15 @@ class GameClient {
     this.mageAbilityTerrain = null;
     this.mageAbilityPieceId = null;
 
-    // 棋子类型定义 (镜像服务端)
-    this.pieceTypes = {
-      pawn: { name: '兵', icon: '●', desc: '基础移动和跳跃' },
-      assassin: { name: '刺客', icon: '◆', desc: '可跨越两格障碍' },
-      shield: { name: '盾牌', icon: '■', desc: '敌方无法跳过' },
-      mage: { name: '法师', icon: '★', desc: '可改变周围地形' },
-      scout: { name: '斥候', icon: '▲', desc: '可连续步行两格' },
-    };
-
-    this.terrainTypes = {
-      normal:     { name: '普通',   color: '#2a2a3e', border: '#3a3a52', desc: '无特殊效果' },
-      teleporter: { name: '传送阵', color: '#6c3483', border: '#a569bd', desc: '传送至配对位置' },
-      obstacle:   { name: '障碍物', color: '#4a4a5e', border: '#6a6a7e', desc: '阻挡移动路径' },
-      speed:      { name: '加速带', color: '#7d6608', border: '#f1c40f', desc: '移动后额外一步' },
-      ice:        { name: '冰面',   color: '#1a5276', border: '#5dade2', desc: '滑行无法停留' },
-      collapse:   { name: '塌陷区', color: '#7e5109', border: '#e67e22', desc: '踩后塌陷消失' },
-    };
+    this.pieceTypes = PIECE_TYPES_UI;
+    this.terrainTypes = Object.fromEntries([
+      ['normal', '普通', '无特殊效果'],
+      ['teleporter', '传送阵', '传送至配对位置'],
+      ['obstacle', '障碍物', '阻挡移动路径'],
+      ['speed', '加速带', '移动后额外一步'],
+      ['ice', '冰面', '滑行无法停留'],
+      ['collapse', '塌陷区', '踩后塌陷消失'],
+    ].map(([key, name, desc]) => [key, { name, ...TERRAIN_COLORS[key], desc }]));
   }
 
   /**
@@ -49,9 +46,7 @@ class GameClient {
     if (this.renderer) {
       this.renderer.destroy();
     }
-    if (this._networkInitialized) {
-      // 已有网络事件，跳过重复注册
-    } else {
+    if (!this._networkInitialized) {
       this._networkInitialized = true;
       this.setupNetworkEvents();
     }
@@ -83,19 +78,12 @@ class GameClient {
     const terrainLegend = document.getElementById('terrain-legend');
     if (terrainLegend) {
       terrainLegend.innerHTML = '';
-      // 传送阵配对样式（与 renderer 一致）
-      const teleporterPairStyles = [
-        { color: '#1abc9c', fill: '#0e6655', border: '#1abc9c', label: '①' },
-        { color: '#e74c3c', fill: '#78281f', border: '#e74c3c', label: '②' },
-        { color: '#f39c12', fill: '#7d6608', border: '#f39c12', label: '③' },
-        { color: '#9b59b6', fill: '#4a235a', border: '#9b59b6', label: '④' },
-      ];
 
       for (const [type, info] of Object.entries(this.terrainTypes)) {
         // 传送阵展示所有配对颜色
         if (type === 'teleporter') {
-          for (let pi = 0; pi < teleporterPairStyles.length; pi++) {
-            const ps = teleporterPairStyles[pi];
+          for (let pi = 0; pi < TELEPORTER_PAIR_STYLES.length; pi++) {
+            const ps = TELEPORTER_PAIR_STYLES[pi];
             const item = document.createElement('div');
             item.className = 'legend-item terrain-legend-item';
 
@@ -413,98 +401,12 @@ class GameClient {
   }
 
   /**
-   * 客户端计算合法移动 (简化版，服务端验证)
+   * 计算合法移动（与服务端共用同一份规则引擎）
    */
   calculateValidMoves(piece) {
-    const board = this.gameState.board;
-    const pieces = this.gameState.pieces;
-    const config = this.gameState.config;
-    const moves = [];
-
-    const HEX_DIRS = [
-      { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
-      { q: -1, r: 1 }, { q: -1, r: 0 }, { q: 0, r: -1 },
-    ];
-
-    // 步行
-    for (const d of HEX_DIRS) {
-      const nq = piece.q + d.q, nr = piece.r + d.r;
-      const nk = `${nq},${nr}`;
-      const cell = board[nk];
-      if (cell && !cell.piece && cell.terrain !== 'obstacle') {
-        moves.push({ to: nk, type: 'step' });
-      }
-    }
-
-    // 跳跃 (递归)
-    const visited = new Set();
-    visited.add(`${piece.q},${piece.r}`);
-
-    const dfs = (q, r) => {
-      for (const d of HEX_DIRS) {
-        const midQ = q + d.q, midR = r + d.r;
-        const midKey = `${midQ},${midR}`;
-        const midCell = board[midKey];
-        if (!midCell || !midCell.piece) continue;
-        if (midCell.terrain === 'obstacle') continue;
-
-        // 盾牌检查
-        if (config.enableAbilities) {
-          const midPiece = pieces.find(p => p.id === midCell.piece);
-          if (midPiece && midPiece.type === 'shield' && midPiece.player !== piece.player) continue;
-        }
-
-        const landQ = q + d.q * 2, landR = r + d.r * 2;
-        const landKey = `${landQ},${landR}`;
-        const landCell = board[landKey];
-        if (!landCell || landCell.piece || landCell.terrain === 'obstacle') continue;
-        if (visited.has(landKey)) continue;
-
-        visited.add(landKey);
-        moves.push({ to: landKey, type: 'hop' });
-        dfs(landQ, landR);
-      }
-    };
-
-    dfs(piece.q, piece.r);
-
-    // 刺客特殊跳
-    if (piece.type === 'assassin' && config.enableAbilities !== false) {
-      for (const d of HEX_DIRS) {
-        const m1q = piece.q + d.q, m1r = piece.r + d.r;
-        const m2q = piece.q + d.q * 2, m2r = piece.r + d.r * 2;
-        const lq = piece.q + d.q * 3, lr = piece.r + d.r * 3;
-        const m1k = `${m1q},${m1r}`, m2k = `${m2q},${m2r}`, lk = `${lq},${lr}`;
-        if (board[m1k]?.piece && board[m2k]?.piece &&
-            board[lk] && !board[lk].piece && board[lk].terrain !== 'obstacle') {
-          if (!moves.some(m => m.to === lk)) {
-            moves.push({ to: lk, type: 'assassin_leap' });
-          }
-        }
-      }
-    }
-
-    // 斥候双步
-    if (piece.type === 'scout' && config.enableAbilities !== false) {
-      const startKey = `${piece.q},${piece.r}`;
-      for (const d1 of HEX_DIRS) {
-        const n1q = piece.q + d1.q, n1r = piece.r + d1.r;
-        const n1k = `${n1q},${n1r}`;
-        if (!board[n1k] || board[n1k].piece || board[n1k].terrain === 'obstacle') continue;
-        for (const d2 of HEX_DIRS) {
-          const n2q = n1q + d2.q, n2r = n1r + d2.r;
-          const n2k = `${n2q},${n2r}`;
-          if (n2k === startKey) continue;
-          if (!board[n2k] || board[n2k].piece || board[n2k].terrain === 'obstacle') continue;
-          if (!moves.some(m => m.to === n2k)) {
-            moves.push({ to: n2k, type: 'scout_dash' });
-          }
-        }
-      }
-    }
-
-    this.validMoves = moves;
-    this.renderer.setValidMoves(moves);
+    const { board, pieces, config } = this.gameState;
+    this.validMoves = Rules.getValidMoves(board, pieces, piece.id, config);
+    this.renderer.setValidMoves(this.validMoves);
   }
 
   /**
@@ -572,11 +474,6 @@ class GameClient {
     document.getElementById('ability-cancel-btn')?.classList.remove('hidden');
 
     // 高亮可以目标的相邻格子（用特殊类型标识法师能力目标）
-    const HEX_DIRS = [
-      { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
-      { q: -1, r: 1 }, { q: -1, r: 0 }, { q: 0, r: -1 },
-    ];
-
     const targets = [];
     for (const d of HEX_DIRS) {
       const nk = `${piece.q + d.q},${piece.r + d.r}`;
@@ -834,7 +731,7 @@ class GameClient {
         ${ranking.map((r, i) => `
           <tr class="rank-${i + 1}">
             <td>#${i + 1}</td>
-            <td>${r.name} ${r.isAI ? '🤖' : ''}</td>
+            <td>${escapeHtml(r.name)} ${r.isAI ? '🤖' : ''}</td>
             <td>${r.score > 0 ? r.score + '分' : ''}</td>
             <td>${r.piecesAlive}棋存活</td>
           </tr>
@@ -868,44 +765,29 @@ class GameClient {
 
   updateRoomUI(state) {
     document.getElementById('room-id-display').textContent = this.network.roomId || '';
-    document.getElementById('room-mode-display').textContent = {
-      classic: '🏁 经典模式',
-      points: '💎 积分模式',
-      survival: '⚔️ 生存模式',
-    }[state.mode] || state.mode;
+    document.getElementById('room-mode-display').textContent = MODE_NAMES[state.mode] || state.mode;
     document.getElementById('room-count-display').textContent = `${state.players.length}/${state.playerCount}人`;
 
     // 玩家槽位
     const slotsEl = document.getElementById('player-slots');
     if (!slotsEl) return;
 
-    const positions = { 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 6: [0, 1, 2, 3, 4, 5] };
-    const pos = positions[state.playerCount] || positions[2];
+    const pos = PLAYER_POSITIONS[state.playerCount] || PLAYER_POSITIONS[2];
 
     slotsEl.innerHTML = pos.map(idx => {
       const player = state.players.find(p => p.index === idx);
-      const colors = [
-        { name: '红方', color: '#e74c3c' },
-        { name: '蓝方', color: '#3498db' },
-        { name: '绿方', color: '#27ae60' },
-        { name: '紫方', color: '#8e44ad' },
-        { name: '橙方', color: '#e67e22' },
-        { name: '青方', color: '#16a085' },
-      ];
-
       if (player) {
-        const aiLevelNames = { easy: '简单', medium: '中等', hard: '困难' };
-        const aiTag = player.isAI ? `🤖 <span style="font-size:11px;color:var(--text-dim)">${aiLevelNames[player.aiLevel] || '中等'}</span>` : '';
+        const aiTag = player.isAI ? `🤖 <span style="font-size:11px;color:var(--text-dim)">${AI_LEVEL_NAMES[player.aiLevel] || '中等'}</span>` : '';
         return `<div class="player-slot occupied ${player.ready ? 'ready' : ''}">
-          <div class="slot-color" style="background:${colors[idx]?.color || '#888'}"></div>
-          <div class="slot-name">${player.name} ${aiTag}</div>
+          <div class="slot-color" style="background:${PLAYER_COLORS[idx]?.color || '#888'}"></div>
+          <div class="slot-name">${escapeHtml(player.name)} ${aiTag}</div>
           <div class="slot-status">${player.ready ? '✓ 已准备' : '等待准备...'}</div>
         </div>`;
       }
       return `<div class="player-slot">
-        <div class="slot-color" style="background:${colors[idx]?.color || '#888'}"></div>
+        <div class="slot-color" style="background:${PLAYER_COLORS[idx]?.color || '#888'}"></div>
         <div class="slot-name" style="color:var(--text-dim)">等待加入...</div>
-        <div class="slot-status">${colors[idx]?.name || ''}</div>
+        <div class="slot-status">${PLAYER_COLORS[idx]?.name || ''}</div>
       </div>`;
     }).join('');
 
@@ -924,16 +806,8 @@ class GameClient {
 
     // 构建玩家颜色映射
     const colorMap = {};
-    const colors = [
-      { color: '#e74c3c', dark: '#922b21', light: '#fadbd8' },
-      { color: '#3498db', dark: '#1a5276', light: '#d4e6f1' },
-      { color: '#27ae60', dark: '#1e8449', light: '#d5f5e3' },
-      { color: '#8e44ad', dark: '#6c3483', light: '#e8daef' },
-      { color: '#e67e22', dark: '#af601a', light: '#fdebd0' },
-      { color: '#16a085', dark: '#0e6655', light: '#d1f2eb' },
-    ];
     for (const p of state.players || []) {
-      colorMap[p.index] = colors[p.index] || colors[0];
+      colorMap[p.index] = PLAYER_COLORS[p.index] || PLAYER_COLORS[0];
     }
 
     this.renderer.updateState(state.board, state.pieces, colorMap, state.mode);
@@ -957,19 +831,15 @@ class GameClient {
 
     const state = this.gameState;
     panel.innerHTML = state.players.map(p => {
-      const colors = [
-        '#e74c3c', '#3498db', '#27ae60', '#8e44ad', '#e67e22', '#16a085'
-      ];
       const isActive = state.currentPlayer === p.index;
       const alivePieces = state.pieces?.filter(pc => pc.player === p.index && pc.active).length || 0;
       const score = state.scores?.[p.index] || 0;
 
-      const aiLevelNames = { easy: '简单', medium: '中等', hard: '困难' };
-      const aiTag = p.isAI ? `🤖<span style="font-size:10px;opacity:0.7">${aiLevelNames[p.aiLevel] || ''}</span>` : '';
+      const aiTag = p.isAI ? `🤖<span style="font-size:10px;opacity:0.7">${AI_LEVEL_NAMES[p.aiLevel] || ''}</span>` : '';
 
       return `<div class="player-row ${isActive ? 'active-turn' : ''}">
-        <span class="player-dot" style="background:${colors[p.index] || '#888'}"></span>
-        <span class="player-name">${p.name} ${aiTag} ${p.id === this.playerId ? '(你)' : ''}</span>
+        <span class="player-dot" style="background:${PLAYER_COLORS[p.index]?.color || '#888'}"></span>
+        <span class="player-name">${escapeHtml(p.name)} ${aiTag} ${p.id === this.playerId ? '(你)' : ''}</span>
         <span class="player-pieces">${alivePieces}棋</span>
         ${state.mode === 'points' ? `<span class="player-score">${score}分</span>` : ''}
       </div>`;
@@ -981,11 +851,9 @@ class GameClient {
     if (!el || !this.gameState) return;
 
     const current = this.gameState.players.find(p => p.index === this.gameState.currentPlayer);
-    const colors = ['#e74c3c', '#3498db', '#27ae60', '#8e44ad', '#e67e22', '#16a085'];
-
     if (current) {
       el.textContent = this.isMyTurn() ? '你的回合' : `${current.name} 的回合`;
-      el.style.color = colors[current.index] || '#fff';
+      el.style.color = PLAYER_COLORS[current.index]?.color || '#fff';
     }
   }
 }
@@ -1026,7 +894,7 @@ function showEventPopup(icon, title, desc = '', detail = '', eventType = '') {
     if (eventType) content.classList.add('event-type-' + eventType);
     // 重新触发动画
     content.style.animation = 'none';
-    content.offsetHeight; // reflow
+    void content.offsetHeight; // reflow
     content.style.animation = '';
   }
   popup.classList.remove('hidden');
@@ -1051,7 +919,7 @@ function addChatMessage(playerId, message, players) {
   const player = players?.find(p => p.id === playerId);
   const div = document.createElement('div');
   div.className = 'chat-msg';
-  div.innerHTML = `<span class="chat-author" style="color:${player?.color?.color || '#aaa'}">${player?.name || '???'}:</span>${escapeHtml(message)}`;
+  div.innerHTML = `<span class="chat-author" style="color:${player?.color?.color || '#aaa'}">${escapeHtml(player?.name || '???')}:</span>${escapeHtml(message)}`;
   container.appendChild(div);
   container.scrollTop = container.scrollHeight;
 }

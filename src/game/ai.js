@@ -4,7 +4,8 @@
  */
 
 import { getValidMoves } from './rules.js';
-import { cellKey, hexDistance, getTargetZone, getZoneCells } from './board.js';
+import { cellKey, hexDistance, getTargetZone } from './board.js';
+import { ZONE_CENTERS, HEX_DIRS } from './constants.js';
 
 /**
  * AI 选择最佳移动
@@ -285,18 +286,8 @@ function evaluateMoveDeep(moveData, board, pieces, playerIndex, gameMode, config
  * 索引对应每个 home zone 的中心，玩家的目标是对面的边
  */
 function getTargetCenter(playerIndex) {
-  // 每个母区的中心坐标（由实际棋盘格子计算得出）
-  const zoneCenters = [
-    { q: -3, r: -3 },  // home_0 中心
-    { q: -6, r: 3 },   // home_1 中心
-    { q: -3, r: 6 },   // home_2 中心
-    { q: 3, r: 3 },    // home_3 中心
-    { q: 6, r: -3 },   // home_4 中心
-    { q: 3, r: -6 },   // home_5 中心
-  ];
   // 目标区 = 对面的边
-  const targetIdx = (playerIndex + 3) % 6;
-  return zoneCenters[targetIdx];
+  return ZONE_CENTERS[(playerIndex + 3) % 6];
 }
 
 function countThreats(board, pieces, q, r, myPlayer) {
@@ -319,12 +310,8 @@ function countNearAllies(board, pieces, q, r, myPlayer) {
 }
 
 function countEmptyNeighbors(board, q, r) {
-  const dirs = [
-    { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
-    { q: -1, r: 1 }, { q: -1, r: 0 }, { q: 0, r: -1 },
-  ];
   let count = 0;
-  for (const d of dirs) {
+  for (const d of HEX_DIRS) {
     const nk = cellKey(q + d.q, r + d.r);
     if (board[nk] && !board[nk].piece && board[nk].terrain !== 'obstacle') count++;
   }
@@ -337,13 +324,9 @@ function countEmptyNeighbors(board, q, r) {
 export function getAIMageAction(board, pieces, piece, playerIndex, gameMode) {
   if (piece.type !== 'mage' || piece.cooldown > 0) return null;
 
-  const dirs = [
-    { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
-    { q: -1, r: 1 }, { q: -1, r: 0 }, { q: 0, r: -1 },
-  ];
 
   // 尝试在敌方路径上放障碍
-  for (const d of dirs) {
+  for (const d of HEX_DIRS) {
     const targetKey = cellKey(piece.q + d.q, piece.r + d.r);
     const cell = board[targetKey];
     if (!cell || cell.zone !== 'center' || cell.piece) continue;

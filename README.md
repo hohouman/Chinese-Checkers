@@ -1,8 +1,8 @@
 # 星陨跳棋 - 改版策略对战游戏
 
-基于 **Cloudflare** 全栈方案（Workers with Assets + Durable Objects + D1 + KV + R2）的改版跳棋在线对战游戏。
+基于 **Cloudflare** 全栈方案（Workers with Assets + Durable Objects + D1 + KV）的改版跳棋在线对战游戏。
 
-> 🌐 **在线体验**：[https://chinese-checkers-online.leidun.pp.ua/](https://chinese-checkers-online.leidun.pp.ua/)
+> 🌐 **在线体验**：[https://chinese-checkers-online.houman.top/](https://chinese-checkers-online.houman.top/)
 
 ## 🎮 游戏特色
 
@@ -99,12 +99,12 @@
 
 | 地形 | 颜色标识 | 可通行 | 效果 | 默认数量 |
 |------|---------|--------|------|---------|
-| **普通** | `#f5e6ca` | ✅ | 无特殊效果 | — |
-| **传送阵** | `#9b59b6` | ✅ | 踏入后传送到关联的传送阵（成对出现） | 2 对 (4格) |
-| **障碍物** | `#5d6d7e` | ❌ | 不可通行，不可落脚 | 4 格 |
+| **普通** | `#2a2a3e` | ✅ | 无特殊效果 | — |
+| **传送阵** | `#6c3483` | ✅ | 踏入后传送到关联的传送阵（成对出现） | 2 对 (4格) |
+| **障碍物** | `#4a4a5e` | ❌ | 不可通行，不可落脚 | 4 格 |
 | **加速带** | `#f1c40f` | ✅ | 踏入后获得**额外一次移动机会**（本回合可再动一次） | 3 格 |
-| **冰面** | `#85c1e9` | ✅ | 棋子沿移动方向**滑行一格**（若下一格可用） | 2 格 |
-| **塌陷区** | `#e67e22` | ✅ | 在随机指定回合（5~20回合）后自动**塌陷为障碍物** | 2 格 |
+| **冰面** | `#1a5276` | ✅ | 棋子沿移动方向**滑行一格**（若下一格可用） | 2 格 |
+| **塌陷区** | `#7e5109` | ✅ | 在随机指定回合（5~20回合）后自动**塌陷为障碍物** | 2 格 |
 
 **地形效果处理顺序**：移动 → 传送 → 冰面滑行 → 加速带额外回合
 
@@ -168,7 +168,6 @@
 | `players` | 玩家信息 | id, name, rating(初始1000), games_played, games_won, last_seen |
 | `games` | 对局记录 | id, mode, status, player_count, winner_id, duration_seconds, finished_at |
 | `game_players` | 对局-玩家关联 | game_id, player_id, player_index, is_ai, score, result(win/lose) |
-| `game_moves` | 对局走子记录 | game_id, turn, player_index, piece_id, from_cell, to_cell |
 
 **Rating 机制**：胜利 +25 分，失败 -15 分，最低 0 分。
 
@@ -183,6 +182,11 @@
 #### Durable Object 存储
 
 每个 `GameRoom` DO 实例的 SQLite 中存储一个 `gameState` 对象，包含完整的棋盘、棋子、玩家、配置、事件历史等。通过 `alarm()` 定时器在过期后执行 `storage.deleteAll()` 清理。
+
+## 🏗 代码复用
+
+`src/game/constants.js` 是常量的唯一来源（六方向、玩家配色/座位、区域中心、地形配色、棋子图标等），`npm run build` 会将其打包为前端全局 `GC`。
+`src/game/rules.js` 同样被打包为前端全局 `Rules`，客户端与服务端共用同一份移动规则引擎，杜绝"能点但服务端判非法"的不一致。
 
 ## 🏗 技术架构
 
@@ -200,88 +204,111 @@
 │ 排行榜  │  匹配队列   │  WebSocket管理     │
 │ 游戏记录│  活跃房间   │  实时游戏逻辑       │
 │        │            │  alarm 自动清理     │
-├────────┴────────────┴───────────────────┤
-│          R2 对象存储                      │
-│        游戏回放/地图数据（预留）            │
 └─────────────────────────────────────────┘
 ```
 
-## 🚀 CI/CD
+## 🚀 部署到 Cloudflare（GitHub Actions 自动部署）
 
-项目配置了两个 GitHub Actions，推送到 `main` 分支后自动完成构建和部署：
+### 你需要准备什么（一次性）
 
-- **build.yml** — 构建 `public/_worker.js` 并提交到仓库
-- **deploy.yml** — 构建 + `wrangler deploy` 部署到 Cloudflare Workers
+#### 1. Cloudflare API Token
 
-> 需要在 GitHub 仓库 Settings → Secrets 中配置 `CLOUDFLARE_API_TOKEN`。
+在 [Cloudflare Dashboard → My Profile → API Tokens](https://dash.cloudflare.com/profile/api-tokens) 创建 Token。可以使用 **"Edit Cloudflare Workers"** 模板，或按下列最小权限自定义：
 
-## 📦 部署指南
+| 权限 | 级别 | 用途 |
+|------|------|------|
+| Account → Workers Scripts | Edit | 部署 Worker 代码 |
+| Account → Workers KV Storage | Edit | 绑定 KV 命名空间（会话/匹配队列） |
+| Account → D1 | Edit | 绑定 D1 数据库 |
+| Account → Account Settings | Read | 读取 Account ID |
 
-### 前提条件
-- Node.js 18+
-- Cloudflare 账号
-- Wrangler CLI
+> 若使用 Cloudflare 官方 **"Edit Cloudflare Workers"** 模板，权限已覆盖上述全部项目，直接创建即可。
+> Token 的 **Account Resources** 需包含你要部署的那个 Account。
 
-### 1. 安装依赖
+#### 2. 提前创建 D1 数据库和 KV 命名空间
 
-```bash
-cd Chinese-Checkers
-npm install
-```
-
-### 2. 登录 Cloudflare
+**是的，需要先创建**，因为 `wrangler.toml` 里写了具体的资源 ID，部署时绑定必须存在。
 
 ```bash
+# 安装依赖与 Wrangler（本地只需一次）
+npm ci
+
+# 登录 Cloudflare（会打开浏览器授权；CI 不用这步）
 npx wrangler login
-```
 
-### 3. 创建 D1 数据库
-
-```bash
+# 创建 D1 数据库 → 记下输出的 database_id
 npx wrangler d1 create chinese-checkers-db
-```
 
-将返回的 `database_id` 填入 `wrangler.toml` 中 `[[d1_databases]]` 的 `database_id`。
-
-### 4. 创建 KV 命名空间
-
-```bash
+# 创建 KV 命名空间 → 记下输出的 id
 npx wrangler kv namespace create SESSIONS
 ```
 
-将返回的 `id` 填入 `wrangler.toml` 中 `[[kv_namespaces]]` 的 `id`。
+把两个 ID 填入 `wrangler.toml`：
 
-### 5. 创建 R2 存储桶
+```toml
+[[d1_databases]]
+binding = "DB"
+database_name = "chinese-checkers-db"
+database_id = "填你自己的 database_id"
 
-```bash
-npx wrangler r2 bucket create chinese-checkers-storage
+[[kv_namespaces]]
+binding = "SESSIONS"
+id = "填你自己的 namespace id"
 ```
 
-### 6. 初始化数据库
+> **Durable Objects 不需要提前创建**：`wrangler.toml` 中的 `[[migrations]]` 会在首次部署时自动创建 `GameRoom` 类。
+> **R2 不需要**：本项目不使用 R2。
+
+#### 3. 初始化线上数据库结构
+
+资源创建后、首次部署前，执行建表（只做一次）：
 
 ```bash
-# 本地开发
-npm run db:init:local
-
-# 远程
-npm run db:init
+npm run db:init     # 远程 D1，读取 schema.sql 建表
 ```
 
-### 7. 本地开发
+> 可先跑 `npm run db:init:local` 在本地验证。表已存在时 `CREATE TABLE IF NOT EXISTS` 不会重复创建，重复执行安全。
+
+#### 4. 配置 GitHub Secrets
+
+仓库 → Settings → Secrets and variables → Actions → **New repository secret**：
+
+| Secret 名 | 值 | 必填 |
+|-----------|-----|------|
+| `CLOUDFLARE_API_TOKEN` | 第 1 步创建的 Token | ✅ 是 |
+
+`wrangler deploy` 会先从 Token 自动推断 Account ID，因此**不需要**单独配 `CLOUDFLARE_ACCOUNT_ID`。
+
+#### 5. （可选）设置管理接口密钥
+
+`/api/admin/cleanup` 需要 Bearer Token 鉴权。首次部署后用 Wrangler 设置为 Worker Secret：
 
 ```bash
-npm run dev
+npx wrangler secret put ADMIN_SECRET
 ```
 
-访问 `http://localhost:8787` 即可开始游戏。
+调用时携带 `Authorization: Bearer <你设置的密钥>`。未设置时该接口始终返回 401（Cron 定时清理不受影响）。
 
-### 8. 部署到 Cloudflare
+### CI/CD 流程
+
+| Workflow | 触发时机 | 行为 |
+|----------|----------|------|
+| `build.yml` | PR / push 到 `main` | `npm ci` + `npm run build`，校验三份产物生成 |
+| `deploy.yml` | push 到 `main` | `npm ci` + `npm run build` + `wrangler deploy` |
+
+构建产物（`public/_worker.js`、`public/js/constants.js`、`public/js/rules.js`）**不提交到仓库**，由 CI/CD 和本地 `npm run build` 现场生成。
+
+### 本地开发
 
 ```bash
-npm run deploy
+npm ci
+npm run db:init:local   # 初始化本地 D1
+npm run dev             # 启动 http://localhost:8787
 ```
 
-或直接推送到 GitHub `main` 分支，由 Action 自动部署。
+### 自定义域名
+
+在 Worker 设置 → Triggers → Custom Domains 添加域名，并确保 DNS 由 Cloudflare 管理。本项目线上域名为 `chinese-checkers-online.houman.top`。
 
 ## 🎯 项目结构
 
@@ -298,6 +325,7 @@ Chinese-Checkers/
 │   ├── index.js           # Worker 主入口 (API路由 + Cron)
 │   ├── game-room.js       # Durable Object (游戏房间 + alarm清理)
 │   └── game/
+│       ├── constants.js   # 前后端共享常量（唯一事实来源）
 │       ├── board.js       # 六角星棋盘 & 坐标系统
 │       ├── pieces.js      # 棋子类型 & 能力系统
 │       ├── terrain.js     # 动态地形系统
@@ -306,10 +334,11 @@ Chinese-Checkers/
 │       ├── events.js      # 随机事件系统
 │       └── modes.js       # 游戏模式 & 胜利条件
 └── public/                # 静态资源 (Workers Assets)
-    ├── .assetsignore      # 排除 _worker.js 被当作静态资源
     ├── index.html         # 主页面
     ├── style.css          # 样式
     └── js/
+        ├── constants.js   # 由 build 生成（共享常量）
+        ├── rules.js       # 由 build 生成（共享规则引擎）
         ├── main.js        # 应用入口
         ├── game.js        # 游戏客户端逻辑
         ├── renderer.js    # Canvas 棋盘渲染器
@@ -327,13 +356,14 @@ Chinese-Checkers/
 | POST | `/api/matchmaking` | 快速匹配 |
 | GET | `/api/leaderboard` | 排行榜 |
 | GET | `/api/history/:playerId` | 游戏历史 |
-| POST | `/api/admin/cleanup` | 手动触发数据清理 |
+| POST | `/api/admin/cleanup` | 手动触发数据清理（需 `Authorization: Bearer <ADMIN_SECRET>`） |
 | WS | `/api/rooms/:roomId/ws` | WebSocket连接 |
 
 ## 🔧 WebSocket 消息协议
 
 ### 客户端 → 服务端
 - `createGame` - 创建游戏
+- `createPveGame` - 一键创建人机局（创建→加AI→准备→开始）
 - `joinGame` - 加入游戏
 - `ready` - 准备/取消准备
 - `startGame` - 开始游戏

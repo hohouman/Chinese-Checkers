@@ -2,7 +2,7 @@
  * rules.js - 游戏规则引擎：移动验证、跳跃逻辑、特殊能力
  */
 
-import { cellKey, HEX_DIRS, getNeighborCoords, getNeighbors } from './board.js';
+import { cellKey, HEX_DIRS, getNeighborCoords } from './board.js';
 import { PIECE_TYPES } from './pieces.js';
 
 /**
@@ -35,7 +35,6 @@ export function getValidMoves(board, pieces, pieceId, config = {}) {
 
   const fromKey = cellKey(piece.q, piece.r);
   const moves = [];
-  const visited = new Set();
 
   // 1. 步行移动（移到相邻空格）
   const stepMoves = getStepMoves(board, pieces, piece, config);
@@ -138,7 +137,7 @@ function getHopMoves(board, pieces, piece, config) {
         path: newPath,
         type: 'hop',
         direction: dir,
-        hoppedOver: [...(path.length > 1 ? [] : []), midKey],
+        hoppedOver: [midKey],
       });
 
       // 递归继续跳

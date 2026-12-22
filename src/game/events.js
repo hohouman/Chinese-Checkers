@@ -81,7 +81,7 @@ export function generateRandomEvent(board, turnNumber, gameMode) {
     }
     case 'portal': {
       if (centerCells.length < 2) return null;
-      const shuffled = centerCells.sort(() => Math.random() - 0.5);
+      const shuffled = shuffle(centerCells);
       event.affectedCells = [shuffled[0], shuffled[1]];
       break;
     }

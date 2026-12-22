@@ -2,6 +2,8 @@
  * main.js - 应用入口，连接所有模块
  */
 
+const { MODE_NAMES, AI_LEVEL_NAMES } = GC;
+
 (function () {
   'use strict';
 
@@ -165,44 +167,21 @@
     }
   }
 
-  async function startPVE() {
+  function startPVE() {
     ensurePlayer();
-
     roomId = 'pve_' + Math.random().toString(36).slice(2, 8);
     connectAndSetupRoom(roomId);
 
-    // 等WebSocket连接后创建游戏并加AI
     network.on('connected', function onConnected() {
       network.off('connected', onConnected);
-
-      const config = getGameConfig();
       network.send({
-        type: 'createGame',
+        type: 'createPveGame',
         mode: selectedMode,
         playerCount: selectedPlayerCount,
         playerName,
-        config,
+        config: getGameConfig(),
+        aiLevel: selectedAILevel,
       });
-
-      // 短暂延迟后添加AI
-      setTimeout(() => {
-        for (let i = 1; i < selectedPlayerCount; i++) {
-          network.send({
-            type: 'joinGame',
-            playerName: `AI-${i}`,
-            isAI: true,
-            aiLevel: selectedAILevel,
-          });
-        }
-
-        // 自动准备和开始
-        setTimeout(() => {
-          network.send({ type: 'ready' });
-          setTimeout(() => {
-            network.send({ type: 'startGame' });
-          }, 500);
-        }, 300);
-      }, 500);
     });
 
     showScreen('room-screen');
@@ -300,6 +279,17 @@
     }
   }
 
+  function backToLobby() {
+    document.getElementById('game-over-modal').classList.add('hidden');
+    document.getElementById('btn-float-back').classList.add('hidden');
+    game.renderer.stopRenderLoop();
+    stopStateRefresh();
+    network.disconnect();
+    showScreen('lobby-screen');
+    loadPlayerRating();
+    loadLeaderboard();
+  }
+
   function connectAndSetupRoom(rid) {
     // 初始化game client
     const canvas = document.getElementById('game-canvas');
@@ -307,11 +297,7 @@
 
     // 立即显示房间基础信息（不等WebSocket）
     document.getElementById('room-id-display').textContent = rid || '';
-    document.getElementById('room-mode-display').textContent = {
-      classic: '🏁 经典模式',
-      points: '💎 积分模式',
-      survival: '⚔️ 生存模式',
-    }[selectedMode] || selectedMode;
+    document.getElementById('room-mode-display').textContent = MODE_NAMES[selectedMode] || selectedMode;
     document.getElementById('room-count-display').textContent = `0/${selectedPlayerCount}人`;
     // 显示等待提示
     const slotsEl = document.getElementById('player-slots');
@@ -366,10 +352,10 @@
 
     document.getElementById('btn-add-ai').addEventListener('click', () => {
       const aiLevel = document.getElementById('room-ai-level')?.value || 'medium';
-      const levelNames = { easy: '简单', medium: '中等', hard: '困难' };
+
       network.send({
         type: 'joinGame',
-        playerName: `AI(${levelNames[aiLevel] || '中等'})`,
+        playerName: `AI(${AI_LEVEL_NAMES[aiLevel] || '中等'})`,
         isAI: true,
         aiLevel: aiLevel,
       });
@@ -418,33 +404,14 @@
       }
     });
 
-    document.getElementById('btn-back-lobby').addEventListener('click', () => {
-      document.getElementById('game-over-modal').classList.add('hidden');
-      document.getElementById('btn-float-back').classList.add('hidden');
-      game.renderer.stopRenderLoop();
-      stopStateRefresh();
-      network.disconnect();
-      showScreen('lobby-screen');
-      // 刷新积分和排行榜
-      loadPlayerRating();
-      loadLeaderboard();
-    });
+    document.getElementById('btn-back-lobby').addEventListener('click', backToLobby);
 
     document.getElementById('btn-review-board').addEventListener('click', () => {
       document.getElementById('game-over-modal').classList.add('hidden');
       document.getElementById('btn-float-back').classList.remove('hidden');
     });
 
-    document.getElementById('btn-float-back').addEventListener('click', () => {
-      document.getElementById('btn-float-back').classList.add('hidden');
-      game.renderer.stopRenderLoop();
-      stopStateRefresh();
-      network.disconnect();
-      showScreen('lobby-screen');
-      // 刷新积分和排行榜
-      loadPlayerRating();
-      loadLeaderboard();
-    });
+    document.getElementById('btn-float-back').addEventListener('click', backToLobby);
 
     // 法师能力按钮
     document.querySelectorAll('.ability-btn').forEach(btn => {
@@ -478,7 +445,7 @@
       tbody.innerHTML = data.leaderboard.map((p, i) =>
         `<tr>
           <td>${i + 1}</td>
-          <td>${p.name}</td>
+          <td>${escapeHtml(p.name)}</td>
           <td>${p.rating}</td>
           <td>${p.win_rate}%</td>
         </tr>`

@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "build": "esbuild src/index.js --bundle --format=esm --outfile=public/_worker.js --minify",
+    "build": "esbuild src/index.js --bundle --format=esm --outfile=public/_worker.js --minify && esbuild src/game/constants.js --bundle --format=iife --global-name=GC --outfile=public/js/constants.js --minify && esbuild src/game/rules.js --bundle --format=iife --global-name=Rules --outfile=public/js/rules.js --minify",
     "deploy": "wrangler deploy",
     "db:init": "wrangler d1 execute chinese-checkers-db --file=./schema.sql",
     "db:init:local": "wrangler d1 execute chinese-checkers-db --local --file=./schema.sql"

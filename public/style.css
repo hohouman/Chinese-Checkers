@@ -631,6 +631,9 @@ canvas {
   background: rgba(255,107,157,0.12);
   box-shadow: 0 0 12px rgba(255,107,157,0.2);
 }
+.ability-btn-icon.terrain-speed { background: #7d6608; border-color: #f1c40f; }
+.ability-btn-icon.terrain-ice { background: #1a5276; border-color: #5dade2; }
+.ability-btn-icon.terrain-obstacle { background: #4a4a5e; border-color: #6a6a7e; }
 .ability-btn-icon {
   width: 28px;
   height: 28px;
@@ -711,7 +714,9 @@ canvas {
 }
 .modal-actions {
   margin-top: 20px;
+  display: flex; gap: 10px; justify-content: center;
 }
+.btn-ghost { background: var(--bg-light); color: var(--text); }
 .ranking-table {
   width: 100%;
   margin: 12px 0;

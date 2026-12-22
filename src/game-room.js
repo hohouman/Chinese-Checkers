@@ -4,12 +4,11 @@
  */
 
 import {
-  generateStarBoard, cellKey, getHomeZone, getTargetZone,
-  PLAYER_COLORS, PLAYER_POSITIONS, getZoneCells,
+  generateStarBoard, getHomeZone, HEX_DIRS,
+  PLAYER_COLORS, PLAYER_POSITIONS,
 } from './game/board.js';
 import {
-  placeInitialPieces, resetPieceIdCounter, tickCooldowns,
-  DEFAULT_PIECE_LOADOUT, PIECE_TYPES,
+  placeInitialPieces, resetPieceIdCounter, tickCooldowns, DEFAULT_PIECE_LOADOUT,
 } from './game/pieces.js';
 import { generateRandomTerrain, applyTerrainEffect, checkCollapseEvents } from './game/terrain.js';
 import { getValidMoves, executeMove, executeMageAbility } from './game/rules.js';
@@ -109,6 +108,9 @@ export class GameRoom {
       switch (data.type) {
         case 'createGame':
           await this.handleCreateGame(playerId, data);
+          break;
+        case 'createPveGame':
+          await this.handleCreatePveGame(playerId, data);
           break;
         case 'joinGame':
           await this.handleJoinGame(playerId, data);
@@ -259,6 +261,28 @@ export class GameRoom {
   }
 
   // ==================== 游戏流程处理 ====================
+
+  /**
+   * PVE 一键初始化：创建游戏 → 加入 AI → 房主准备 → 开始
+   * 全部在服务端顺序完成，避免客户端用 setTimeout 编排消息顺序
+   */
+  async handleCreatePveGame(playerId, data) {
+    const { mode = 'classic', playerCount = 2, playerName = '房主', config = {}, aiLevel = 'medium' } = data;
+
+    await this.handleCreateGame(playerId, { mode, playerCount, playerName, config });
+
+    for (let i = 1; i < playerCount; i++) {
+      await this.handleJoinGame(playerId, { playerName: `AI-${i}`, isAI: true, aiLevel });
+    }
+
+    const gs = await this.getGameState();
+    if (!gs) return;
+    const host = gs.players.find(p => p.id === playerId);
+    if (host) host.ready = true;
+    await this.saveGameState(gs);
+
+    await this.handleStartGame(playerId);
+  }
 
   async handleCreateGame(playerId, data) {
     const { mode = 'classic', playerCount = 2, playerName = '房主', config = {} } = data;
@@ -436,6 +460,51 @@ export class GameRoom {
     await this.processAITurn(gs);
   }
 
+  /**
+   * 执行移动后的地形效果与广播（真人与 AI 共用）
+   * @returns {{ extraTurn: boolean }} 地形触发的额外回合标记
+   */
+  applyMoveEffects(gs, player, piece, pieceId, to, moveType, direction, result, isAI = false) {
+    const terrainEffect = applyTerrainEffect(gs.board, to, direction);
+
+    if (terrainEffect.teleported && terrainEffect.teleportTo) {
+      const teleTo = terrainEffect.teleportTo;
+      gs.board[to].piece = null;
+      gs.board[teleTo].piece = piece.id;
+      const tc = gs.board[teleTo];
+      piece.q = tc.q;
+      piece.r = tc.r;
+      result.effects.push({ type: 'teleport', from: to, to: teleTo });
+    }
+
+    if (terrainEffect.slid && terrainEffect.slideTo) {
+      const slideFrom = terrainEffect.teleported ? terrainEffect.teleportTo : to;
+      const slideTo = terrainEffect.slideTo;
+      gs.board[slideFrom].piece = null;
+      gs.board[slideTo].piece = piece.id;
+      const sc = gs.board[slideTo];
+      piece.q = sc.q;
+      piece.r = sc.r;
+      result.effects.push({ type: 'slide', from: slideFrom, to: slideTo });
+    }
+
+    this.broadcast({
+      type: 'moved',
+      playerId: player.id,
+      playerIndex: player.index,
+      pieceId,
+      from: result.from,
+      to,
+      moveType,
+      effects: result.effects,
+      captured: result.captured,
+      isAI,
+      state: this.sanitizeState(gs),
+    });
+
+    return !!terrainEffect.extraTurn;
+  }
+
   async handleMove(playerId, data) {
     const gs = await this.getGameState();
     if (!gs || gs.status !== 'playing') return;
@@ -474,47 +543,13 @@ export class GameRoom {
       type: targetMove.type,
     });
 
-    // 地形效果
-    const terrainEffect = applyTerrainEffect(gs.board, to, targetMove.direction);
-
-    if (terrainEffect.teleported && terrainEffect.teleportTo) {
-      const teleFrom = to;
-      const teleTo = terrainEffect.teleportTo;
-      gs.board[teleFrom].piece = null;
-      gs.board[teleTo].piece = piece.id;
-      const teleCoords = gs.board[teleTo];
-      piece.q = teleCoords.q;
-      piece.r = teleCoords.r;
-      result.effects.push({ type: 'teleport', from: teleFrom, to: teleTo });
-    }
-
-    if (terrainEffect.slid && terrainEffect.slideTo) {
-      const slideFrom = terrainEffect.teleported ? terrainEffect.teleportTo : to;
-      const slideTo = terrainEffect.slideTo;
-      gs.board[slideFrom].piece = null;
-      gs.board[slideTo].piece = piece.id;
-      const slideCoords = gs.board[slideTo];
-      piece.q = slideCoords.q;
-      piece.r = slideCoords.r;
-      result.effects.push({ type: 'slide', from: slideFrom, to: slideTo });
-    }
-
-    // 广播移动结果
-    this.broadcast({
-      type: 'moved',
-      playerId,
-      playerIndex: player.index,
-      pieceId,
-      from: result.from,
-      to: result.to,
-      moveType: targetMove.type,
-      effects: result.effects,
-      captured: result.captured,
-      state: this.sanitizeState(gs),
-    });
+    // 地形效果 + 广播（与 AI 共用）
+    const extraTurn = this.applyMoveEffects(
+      gs, player, piece, pieceId, to, targetMove.type, targetMove.direction, result
+    );
 
     // 检查是否有额外回合
-    if (terrainEffect.extraTurn) {
+    if (extraTurn) {
       gs.extraTurn = true;
       await this.saveGameState(gs);
       this.broadcast({ type: 'extraTurn', playerIndex: player.index });
@@ -623,7 +658,7 @@ export class GameRoom {
       gs.currentPlayer = gs.players[nextIdx].index;
 
       // 如果回到第一个玩家，新回合
-      if (nextIdx <= (currentPlayerArrayIdx % gs.players.length)) {
+      if (nextIdx <= currentPlayerArrayIdx) {
         gs.turn++;
 
         // 冷却减少
@@ -638,12 +673,8 @@ export class GameRoom {
               const stuckPiece = gs.pieces.find(p => p.id === c.hadPiece);
               if (stuckPiece && stuckPiece.active) {
                 // 尝试弹出到相邻空格
-                const dirs = [
-                  { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
-                  { q: -1, r: 1 }, { q: -1, r: 0 }, { q: 0, r: -1 },
-                ];
                 let displaced = false;
-                for (const d of dirs) {
+                for (const d of HEX_DIRS) {
                   const nk = `${stuckPiece.q + d.q},${stuckPiece.r + d.r}`;
                   if (gs.board[nk] && !gs.board[nk].piece && gs.board[nk].terrain !== 'obstacle') {
                     gs.board[nk].piece = stuckPiece.id;
@@ -728,43 +759,12 @@ export class GameRoom {
         type: aiMove.move.type,
       });
 
-      // 处理地形效果
-      const terrainEffect = applyTerrainEffect(gs.board, aiMove.move.to, aiMove.move.direction);
+      // 地形效果 + 广播（与真人共用）
       const piece = gs.pieces.find(p => p.id === aiMove.pieceId);
-
-      if (terrainEffect.teleported && terrainEffect.teleportTo && piece) {
-        gs.board[aiMove.move.to].piece = null;
-        gs.board[terrainEffect.teleportTo].piece = piece.id;
-        const tc = gs.board[terrainEffect.teleportTo];
-        piece.q = tc.q;
-        piece.r = tc.r;
-        result.effects.push({ type: 'teleport', from: aiMove.move.to, to: terrainEffect.teleportTo });
-      }
-
-      // AI 冰面滑行处理
-      if (terrainEffect.slid && terrainEffect.slideTo && piece) {
-        const slideFrom = terrainEffect.teleported ? terrainEffect.teleportTo : aiMove.move.to;
-        gs.board[slideFrom].piece = null;
-        gs.board[terrainEffect.slideTo].piece = piece.id;
-        const sc = gs.board[terrainEffect.slideTo];
-        piece.q = sc.q;
-        piece.r = sc.r;
-        result.effects.push({ type: 'slide', from: slideFrom, to: terrainEffect.slideTo });
-      }
-
-      this.broadcast({
-        type: 'moved',
-        playerId: currentPlayer.id,
-        playerIndex: currentPlayer.index,
-        pieceId: aiMove.pieceId,
-        from: result.from,
-        to: aiMove.move.to,
-        moveType: aiMove.move.type,
-        effects: result.effects,
-        captured: result.captured,
-        isAI: true,
-        state: this.sanitizeState(gs),
-      });
+      const extraTurn = this.applyMoveEffects(
+        gs, currentPlayer, piece, aiMove.pieceId, aiMove.move.to,
+        aiMove.move.type, aiMove.move.direction, result, true
+      );
 
       // AI 法师能力
       if (piece && piece.type === 'mage' && gs.config.enableAbilities) {
@@ -784,7 +784,7 @@ export class GameRoom {
         }
       }
 
-      if (terrainEffect.extraTurn) {
+      if (extraTurn) {
         gs.extraTurn = true;
         await this.saveGameState(gs);
         this.broadcast({ type: 'extraTurn', playerIndex: currentPlayer.index });

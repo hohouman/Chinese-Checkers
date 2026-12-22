@@ -115,28 +115,6 @@ export function placeInitialPieces(board, playerIndex, homeZone, loadout = DEFAU
 }
 
 /**
- * 获取棋子类型信息
- */
-export function getPieceType(type) {
-  return PIECE_TYPES[type] || PIECE_TYPES.pawn;
-}
-
-/**
- * 判断棋子是否有主动能力
- */
-export function hasActiveAbility(piece) {
-  const def = PIECE_TYPES[piece.type];
-  return def.abilityName && (piece.type === 'mage');
-}
-
-/**
- * 判断棋子能力是否可用（冷却完毕）
- */
-export function isAbilityReady(piece) {
-  return hasActiveAbility(piece) && piece.cooldown <= 0;
-}
-
-/**
  * 每回合减少冷却
  */
 export function tickCooldowns(pieces) {

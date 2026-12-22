@@ -2,7 +2,7 @@
  * modes.js - 游戏模式与胜利条件
  */
 
-import { getTargetZone, getZoneCells, cellKey } from './board.js';
+import { getTargetZone, cellKey } from './board.js';
 
 export const GAME_MODES = {
   classic: {
@@ -52,6 +52,16 @@ export const GAME_MODES = {
   },
 };
 
+/** Fisher-Yates 洗牌，返回新数组 */
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 /**
  * 为积分模式设置资源点
  */
@@ -60,7 +70,7 @@ export function setupResourceCells(board, count = 8) {
     k => board[k].zone === 'center' && board[k].terrain === 'normal'
   );
 
-  const shuffled = centerCells.sort(() => Math.random() - 0.5);
+  const shuffled = shuffle(centerCells);
   const resourceCells = [];
 
   for (let i = 0; i < Math.min(count, shuffled.length); i++) {

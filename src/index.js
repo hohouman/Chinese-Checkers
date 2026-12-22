@@ -53,8 +53,12 @@ export default {
         return cors(await handleLeaderboard(env));
       }
 
-      // 数据清理（由 cron trigger 或手动调用）
+      // 数据清理（由 cron trigger 或带密钥的手动调用）
       if (path === '/api/admin/cleanup' && request.method === 'POST') {
+        const auth = request.headers.get('Authorization') || '';
+        if (!env.ADMIN_SECRET || auth !== `Bearer ${env.ADMIN_SECRET}`) {
+          return cors(Response.json({ error: '未授权' }, { status: 401 }));
+        }
         return cors(await handleDataCleanup(env));
       }
 
@@ -307,12 +311,6 @@ async function handleDataCleanup(env) {
     if (!db) return Response.json({ error: 'DB not available' }, { status: 503 });
 
     // 清理90天前的对局记录
-    const r1 = await db.prepare(
-      `DELETE FROM game_moves WHERE game_id IN (
-        SELECT id FROM games WHERE finished_at < datetime('now', '-90 days')
-      )`
-    ).run();
-
     const r2 = await db.prepare(
       `DELETE FROM game_players WHERE game_id IN (
         SELECT id FROM games WHERE finished_at < datetime('now', '-90 days')

@@ -4,43 +4,13 @@
  * 标准跳棋星形棋盘：中心六边形(半径4) + 6个三角臂(各10格) = 121格
  */
 
+import { HEX_DIRS, PLAYER_COLORS, PLAYER_POSITIONS } from './constants.js';
+
 export const BOARD_RADIUS = 4;
-
-// 六方向偏移量
-export const HEX_DIRS = [
-  { q: 1, r: -1, s: 0 },
-  { q: 1, r: 0, s: -1 },
-  { q: 0, r: 1, s: -1 },
-  { q: -1, r: 1, s: 0 },
-  { q: -1, r: 0, s: 1 },
-  { q: 0, r: -1, s: 1 },
-];
-
-// 玩家颜色配置
-export const PLAYER_COLORS = [
-  { name: '红方', color: '#e74c3c', light: '#fadbd8', dark: '#922b21' },
-  { name: '蓝方', color: '#3498db', light: '#d4e6f1', dark: '#1a5276' },
-  { name: '绿方', color: '#27ae60', light: '#d5f5e3', dark: '#1e8449' },
-  { name: '紫方', color: '#8e44ad', light: '#e8daef', dark: '#6c3483' },
-  { name: '橙方', color: '#e67e22', light: '#fdebd0', dark: '#af601a' },
-  { name: '青方', color: '#16a085', light: '#d1f2eb', dark: '#0e6655' },
-];
-
-// 不同人数对应的玩家位置
-export const PLAYER_POSITIONS = {
-  2: [0, 3],
-  3: [0, 2, 4],
-  4: [0, 1, 3, 4],
-  6: [0, 1, 2, 3, 4, 5],
-};
+export { HEX_DIRS, PLAYER_COLORS, PLAYER_POSITIONS };
 
 export function cellKey(q, r) {
   return `${q},${r}`;
-}
-
-export function parseKey(key) {
-  const [q, r] = key.split(',').map(Number);
-  return { q, r, s: -q - r };
 }
 
 /**
@@ -104,13 +74,6 @@ export function getTargetZone(playerIndex) {
 }
 
 /**
- * 获取某区域所有格子的 key 列表
- */
-export function getZoneCells(board, zone) {
-  return Object.keys(board).filter(k => board[k].zone === zone);
-}
-
-/**
  * 获取相邻格子坐标
  */
 export function getNeighborCoords(q, r) {
@@ -122,15 +85,6 @@ export function getNeighborCoords(q, r) {
 }
 
 /**
- * 获取相邻格子 (仅存在于棋盘上的)
- */
-export function getNeighbors(board, q, r) {
-  return getNeighborCoords(q, r)
-    .map(c => ({ ...c, key: cellKey(c.q, c.r) }))
-    .filter(c => board[c.key]);
-}
-
-/**
  * 两点之间的六角距离
  */
 export function hexDistance(q1, r1, q2, r2) {
@@ -138,52 +92,3 @@ export function hexDistance(q1, r1, q2, r2) {
   return Math.max(Math.abs(q1 - q2), Math.abs(r1 - r2), Math.abs(s1 - s2));
 }
 
-/**
- * 立方坐标 → 像素坐标 (pointy-top hex)
- */
-export function cubeToPixel(q, r, size) {
-  return {
-    x: size * Math.sqrt(3) * (q + r / 2),
-    y: size * 1.5 * r,
-  };
-}
-
-/**
- * 像素坐标 → 立方坐标 (带四舍五入)
- */
-export function pixelToCube(px, py, size) {
-  const q = (Math.sqrt(3) / 3 * px - 1 / 3 * py) / size;
-  const r = (2 / 3 * py) / size;
-  let rq = Math.round(q), rr = Math.round(r), rs = Math.round(-q - r);
-  const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs + q + r);
-  if (dq > dr && dq > ds) rq = -rr - rs;
-  else if (dr > ds) rr = -rq - rs;
-  else rs = -rq - rr;
-  return { q: rq, r: rr, s: rs };
-}
-
-/**
- * 计算从目标区中心到某点的距离 (用于评估进度)
- */
-export function distanceToTarget(q, r, playerIndex) {
-  // 每个母区(home zone)的中心坐标（由实际棋盘格子计算得出）
-  const zoneCenters = [
-    { q: -3, r: -3 },  // home_0 中心
-    { q: -6, r: 3 },   // home_1 中心
-    { q: -3, r: 6 },   // home_2 中心
-    { q: 3, r: 3 },    // home_3 中心
-    { q: 6, r: -3 },   // home_4 中心
-    { q: 3, r: -6 },   // home_5 中心
-  ];
-  // 目标区 = 对面的边
-  const targetIdx = (playerIndex + 3) % 6;
-  const tc = zoneCenters[targetIdx];
-  return hexDistance(q, r, tc.q, tc.r);
-}
-
-/**
- * 获取所有格子坐标（用于遍历）
- */
-export function getAllCellKeys(board) {
-  return Object.keys(board);
-}

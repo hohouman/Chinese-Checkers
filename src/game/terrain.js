@@ -3,47 +3,6 @@
  * 地形类型：normal, teleporter, obstacle, speed, ice, collapse
  */
 
-export const TERRAIN_TYPES = {
-  normal: {
-    name: '普通',
-    color: '#f5e6ca',
-    passable: true,
-    description: '标准地形',
-  },
-  teleporter: {
-    name: '传送阵',
-    color: '#9b59b6',
-    passable: true,
-    description: '踏入后传送到关联的传送阵',
-    glow: true,
-  },
-  obstacle: {
-    name: '障碍物',
-    color: '#5d6d7e',
-    passable: false,
-    description: '不可通行的障碍',
-  },
-  speed: {
-    name: '加速带',
-    color: '#f1c40f',
-    passable: true,
-    description: '踏入后获得额外一次移动机会',
-  },
-  ice: {
-    name: '冰面',
-    color: '#85c1e9',
-    passable: true,
-    description: '棋子沿移动方向滑行至下一格',
-  },
-  collapse: {
-    name: '塌陷区',
-    color: '#e67e22',
-    passable: true,
-    description: '特定回合后塌陷为障碍物',
-    warning: true,
-  },
-};
-
 /**
  * 在棋盘中央区域随机放置地形要素
  * @param {Object} board
@@ -185,22 +144,3 @@ export function checkCollapseEvents(board, currentTurn) {
   return collapsed;
 }
 
-/**
- * 法师能力：改变地形
- */
-export function mageTerraform(board, targetKey, newTerrain) {
-  const cell = board[targetKey];
-  if (!cell) return false;
-  if (cell.zone !== 'center') return false; // 只能改变中心区域
-
-  if (cell.terrain === 'normal') {
-    cell.terrain = newTerrain;
-    cell.terrainData = newTerrain === 'teleporter' ? null : null;
-    return true;
-  } else if (cell.terrain !== 'obstacle') {
-    cell.terrain = 'normal';
-    cell.terrainData = null;
-    return true;
-  }
-  return false;
-}

@@ -6,6 +6,8 @@ node_modules/
 
 # Build output
 public/_worker.js
+public/js/constants.js
+public/js/rules.js
 
 # OS files
 .DS_Store
