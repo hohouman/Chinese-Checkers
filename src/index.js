@@ -238,24 +238,24 @@ async function handleDataCleanup(env) {
     if (!db) return Response.json({ error: 'DB not available' }, { status: 503 });
 
     // 清理90天前的对局记录
-    const r2 = await db.prepare(
+    const deletedPlayers = await db.prepare(
       `DELETE FROM game_players WHERE game_id IN (
         SELECT id FROM games WHERE finished_at < datetime('now', '-90 days')
       )`
     ).run();
-    results.gamePlayers = r2.meta?.changes || 0;
+    results.gamePlayers = deletedPlayers.meta?.changes || 0;
 
-    const r3 = await db.prepare(
+    const deletedGames = await db.prepare(
       `DELETE FROM games WHERE finished_at < datetime('now', '-90 days')`
     ).run();
-    results.games = r3.meta?.changes || 0;
+    results.games = deletedGames.meta?.changes || 0;
 
     // 清理180天未活跃且无对局记录的玩家
-    const r4 = await db.prepare(
+    const deletedInactive = await db.prepare(
       `DELETE FROM players WHERE last_seen < datetime('now', '-180 days')
        AND games_played = 0`
     ).run();
-    results.inactivePlayers = r4.meta?.changes || 0;
+    results.inactivePlayers = deletedInactive.meta?.changes || 0;
 
     return Response.json({ success: true, cleaned: results });
   } catch (e) {
@@ -273,8 +273,7 @@ function handleRoomWebSocket(request, env, roomId) {
 async function handleRoomState(env, roomId) {
   const id = env.GAME_ROOM.idFromName(roomId);
   const room = env.GAME_ROOM.get(id);
-  const stateUrl = new URL(`https://room/state`);
-  return room.fetch(new Request(stateUrl));
+  return room.fetch(new Request('https://room/state'));
 }
 
 // ==================== CORS ====================

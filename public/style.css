@@ -626,6 +626,10 @@ canvas {
   background: rgba(255,255,255,0.06);
   border-color: rgba(255,255,255,0.15);
 }
+.ability-btn.disabled {
+  pointer-events: none;
+  opacity: 0.4;
+}
 .ability-btn.active {
   border-color: var(--accent);
   background: rgba(255,107,157,0.12);

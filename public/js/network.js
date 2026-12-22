@@ -69,7 +69,6 @@ class NetworkClient {
       try {
         const data = JSON.parse(event.data);
         this.emit(data.type, data);
-        this.emit('message', data);
       } catch (e) {
         console.error('Parse error:', e);
       }
@@ -78,7 +77,6 @@ class NetworkClient {
     this.ws.onclose = (event) => {
       console.log('WebSocket closed:', event.code, event.reason);
       this.stopPing();
-      this.emit('disconnected', { code: event.code, reason: event.reason });
       this.tryReconnect();
     };
 

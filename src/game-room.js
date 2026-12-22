@@ -269,6 +269,7 @@ export class GameRoom {
       return this.sendTo(playerId, { type: 'error', message: '房间已有游戏' });
     }
     const { mode = 'classic', playerCount = 2, playerName = '房主', config = {} } = data;
+    const safeName = String(playerName).trim().slice(0, 20) || '玩家';
     const modeConfig = GAME_MODES[mode]?.defaultConfig || {};
 
     const gs = {
@@ -294,7 +295,7 @@ export class GameRoom {
     const positions = PLAYER_POSITIONS[playerCount] || PLAYER_POSITIONS[2];
     gs.players.push({
       id: playerId,
-      name: playerName,
+      name: safeName,
       index: positions[0],
       color: PLAYER_COLORS[positions[0]],
       isAI: false,
@@ -321,6 +322,7 @@ export class GameRoom {
     if (gs.status !== 'waiting') return this.sendTo(playerId, { type: 'error', message: '游戏已开始' });
 
     const { playerName = '玩家', isAI = false, aiLevel = 'medium' } = data;
+    const safeName = String(playerName).trim().slice(0, 20) || '玩家';
 
     // AI 玩家使用独立生成的 ID，真人玩家使用 WebSocket 关联的 playerId
     const joinId = isAI ? `ai-${crypto.randomUUID()}` : playerId;
@@ -353,7 +355,7 @@ export class GameRoom {
 
     gs.players.push({
       id: joinId,
-      name: playerName,
+      name: safeName,
       index: nextIndex,
       color: PLAYER_COLORS[nextIndex],
       isAI,
@@ -366,7 +368,7 @@ export class GameRoom {
     await this.saveGameState(gs);
     this.broadcast({
       type: 'playerJoined',
-      player: { id: joinId, name: playerName, index: nextIndex, isAI },
+      player: { id: joinId, name: safeName, index: nextIndex, isAI },
       state: this.sanitizeState(gs),
     });
   }

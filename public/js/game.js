@@ -320,8 +320,6 @@ class GameClient {
         // 冷却中 - 禁用按钮
         document.querySelectorAll('.ability-btn').forEach(b => {
           b.classList.add('disabled');
-          b.style.pointerEvents = 'none';
-          b.style.opacity = '0.4';
         });
         if (cdTag) {
           cdTag.textContent = `冷却 ${piece.cooldown} 回合`;
@@ -331,8 +329,6 @@ class GameClient {
         // 可用
         document.querySelectorAll('.ability-btn').forEach(b => {
           b.classList.remove('disabled');
-          b.style.pointerEvents = '';
-          b.style.opacity = '';
         });
         if (cdTag) cdTag.classList.add('hidden');
       }
@@ -350,6 +346,7 @@ class GameClient {
     this.validMoves = [];
     this.mageAbilityMode = false;
     this.mageAbilityTerrain = null;
+    this.mageAbilityPieceId = null;
     this.renderer.setSelected(null);
     this.renderer.setValidMoves([]);
     document.getElementById('selected-piece-info')?.classList.add('hidden');
@@ -383,7 +380,7 @@ class GameClient {
       if (piece.cooldown > 0) {
         abilityLine = `<div class="piece-ability-status cd">🔮 技能冷却中 (${piece.cooldown}回合)</div>`;
       } else if (this.gameState.config.enableAbilities) {
-        abilityLine = `<div class="piece-ability-status ready">🔮 地形塑造就绪 ▶</div>`;
+        abilityLine = '<div class="piece-ability-status ready">🔮 地形塑造就绪 ▶</div>';
       }
     } else if (piece.cooldown > 0) {
       abilityLine = `<div style="color:var(--text-dim);font-size:11px">技能冷却: ${piece.cooldown}回合</div>`;
@@ -549,10 +546,10 @@ class GameClient {
     // 效果反馈
     if (data.effects) {
       for (const eff of data.effects) {
-        if (eff.type === 'teleport') addEventLog(`✨ 传送！`);
-        if (eff.type === 'slide') addEventLog(`❄ 冰面滑行！`);
+        if (eff.type === 'teleport') addEventLog('✨ 传送！');
+        if (eff.type === 'slide') addEventLog('❄ 冰面滑行！');
         if (eff.type === 'damage') addEventLog(`⚔️ 造成 ${eff.damage} 点伤害`);
-        if (eff.type === 'eliminated') addEventLog(`💀 棋子被消灭！`);
+        if (eff.type === 'eliminated') addEventLog('💀 棋子被消灭！');
       }
     }
 
@@ -656,7 +653,6 @@ class GameClient {
   }
 
   onGameOver(data) {
-
     const winner = data.winner;
     const ranking = data.ranking || [];
     const reason = data.reason;
