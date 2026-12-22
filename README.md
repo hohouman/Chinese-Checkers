@@ -2,8 +2,6 @@
 
 基于 **Cloudflare** 全栈方案（Workers with Assets + Durable Objects + D1 + KV）的改版跳棋在线对战游戏。
 
-> 🌐 **在线体验**：[https://chinese-checkers-online.houman.top/](https://chinese-checkers-online.houman.top/)
-
 ## 🎮 游戏特色
 
 ### 棋盘
@@ -305,7 +303,7 @@ npm run dev             # 启动 http://localhost:8787
 
 ### 自定义域名
 
-在 Worker 设置 → Triggers → Custom Domains 添加域名，并确保 DNS 由 Cloudflare 管理。本项目线上域名为 `chinese-checkers-online.houman.top`。
+在 Worker 设置 → Triggers → Custom Domains 添加域名，并确保 DNS 由 Cloudflare 管理。
 
 ## 🎯 项目结构
 
